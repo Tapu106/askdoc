@@ -1,90 +1,80 @@
 # askdoc
 
-A strict question-and-answer chatbot over your own documents. You give it a PDF, ask a question, and it answers using only that document, with the file name and page number as proof. If the document does not contain the answer, it says so instead of guessing.
+A strict question-and-answer chatbot over your own documents. Give it a PDF, ask a question, and it answers using only that document, with file name and page number as proof. If the document does not contain the answer, it says "Not found in the document" instead of guessing.
 
-Inspired by Google NotebookLM, built as a learning project.
+Learning project, inspired by Google NotebookLM.
+
+## How we work (must follow)
+
+The project is built one step at a time. Progress lives in `PROGRESS.md`. Each step has its own file in `steps/`, copied from `steps/_template.md`.
+
+Every step goes through these phases, in order:
+
+1. **Requirements** 🔒: go through the step's cases and requirements with the user. Write them in the step file. Wait for the user's approval.
+2. **Tests**: write pytest tests that cover every requirement and case. Run them and confirm they fail before any code exists.
+3. **Game plan** 🔒: write the approach, function signatures, settings and risks in the step file. Stop and wait for the user's explicit approval. No implementation code before that.
+4. **Implement**: smallest code that makes the tests pass. Run `pytest` and `ruff check`.
+5. **Done**: fill in the step file's result, update `PROGRESS.md` (table, current step, decisions log).
+
+Rules:
+- Never skip a phase or a 🔒 approval. Never write implementation code before the game plan is approved.
+- If requirements change mid-step, go back to phase 1 for that step.
+- Update `PROGRESS.md` at the end of every phase, not only at the end of a step.
+- Theory first: explain in plain words before showing code.
+- Commit only when the user asks.
 
 ## Scope of version 1
 
 - Input: one small PDF (2-3 pages) with English and Bengali text.
-- Interface: command line only. No web UI, no login, no cloud.
-- Everything runs locally except, later, one LLM call to write the answer.
-- Out of scope for now: Word and slides, scanned-PDF OCR, multiple users, deployment.
+- Command line only. No web UI, login or cloud.
+- Everything runs locally except one LLM call to write the answer.
+- Out of scope: Word and slides, scanned-PDF OCR, multiple users, deployment.
 
-## How it works
+## Pipeline
 
-Two phases. The first runs once per file, the second runs on every question.
+Add a file (once per file):
+1. **Read PDF** (`read.py`): text per page, page number kept, NFC-normalized.
+2. **Cut into pieces** (`chunk.py`): recursive, sentence-based splitting (`।` `.` `?` `!`), about 300 tokens, one sentence of overlap, `file › heading` prefix on each piece. Never across pages.
+3. **Embed pieces** (`store.py`): multilingual model (BGE-M3 or multilingual-E5).
+4. **Save** (`store.py`): local SQLite, pieces with text, page and vector.
 
-**Add a file (once per file)**
-1. Read the text of the PDF, keeping the page number with every piece of text.
-2. Cut the text into small pieces, like index cards. Split on both `.` and `।` (the Bengali sentence end).
-3. Turn each piece into a list of numbers (an embedding) that captures its meaning, using a multilingual model.
-4. Save each piece with its text, page number and embedding in a local database.
+Ask a question (every time):
+5. **Embed question** with the same model.
+6. **Find closest pieces**: top 5, not-found threshold.
+7. **LLM writes answer** (`ask.py`) from the retrieved pieces only.
+8. **Show answer and sources** (`main.py`): file name and page per source.
 
-**Ask a question (every time)**
-5. Turn the question into numbers with the same embedding model.
-6. Find the few stored pieces closest in meaning to the question.
-7. Give only those pieces to an LLM and ask it to answer from them alone.
-8. Show the answer with file name and page number for each source.
+Full plan with cases and requirements per step: [AskDoc plan v1](https://claude.ai/artifact/AQf3Noj3vXCzsDbcEGy7dZ).
 
 ## Rules the system must follow
 
 - Answers come only from retrieved pieces. No outside knowledge.
-- No supporting piece found: reply "not found in the document".
+- No supporting piece: reply exactly "Not found in the document".
 - Every answer cites file name and page.
 - Answer in the language of the question. Quote sources in their original language.
-- The same embedding model is used for saving and asking. Changing it means re-embedding everything.
+- The same embedding model for saving and asking. Changing it means re-embedding everything.
 
 ## Bengali notes
 
-- Copy-paste a Bengali line from the PDF first. Garbled output means an old font encoding or a scanned file, which needs OCR.
-- Use a multilingual embedding model (for example BGE-M3 or multilingual-E5). English-only models fail silently on Bengali.
+- Copy-paste a Bengali line from the PDF first. Garbled output means an old font encoding (Bijoy, SutonnyMJ) or a scanned file.
+- A `.` between digits (৩.৫০, 3.50) or in an abbreviation is not a sentence end.
+- English-only embedding models fail silently on Bengali.
 - Test cross-language search: English question with a Bengali answer, and the reverse.
-
-## Planned layout
-
-Start flat. Add structure only when something starts to hurt.
-
-```
-askdoc/
-├── main.py            entry point, command line
-├── read.py            PDF to text per page
-├── chunk.py           text to small pieces
-├── store.py           embed, save, search
-├── ask.py             question to answer with sources
-├── requirements.txt
-└── .gitignore
-```
-
-## Development workflow
-
-1. Check the PDF by hand: can Bengali text be copied cleanly?
-2. Build and check read, then chunk. Compare output with the original by eye.
-3. Pick a multilingual embedding model, store pieces, and run search only. No LLM yet.
-4. Write about 10 test questions with expected pages:
-   - 3 English question, English answer
-   - 3 Bengali question, Bengali answer
-   - 2 English question, Bengali answer
-   - 2 Bengali question, English answer
-   - 1 question the document cannot answer
-5. Pass means the right piece is retrieved and the right page is cited.
-6. Only then add the LLM step that writes the answer.
 
 ## Coding conventions
 
-- One job per file. Functions take data in and return data out. No hidden global state.
-- Settings (model name, chunk size, database path) live in one place.
-- Type hints on all functions. Format with `ruff`.
+- Flat layout. One job per file. Add structure only when something hurts.
+- Functions take data in and return data out. No hidden global state.
+- Settings (model name, chunk size, database path, threshold) live in `config.py`.
+- Type hints on all functions. Format and lint with `ruff`.
 - Keep the page number with every piece of text, always.
-- Refactor when it hurts, not before. No interfaces, containers or frameworks until a real need appears.
+- Test PDFs for tests go in `tests/fixtures/`. `data/` is for the user's own PDFs and is gitignored.
 
-## Roadmap (grow only when needed)
+## Commands
 
-1. Now: local command-line app on one PDF.
-2. Next: Word and slides, then scanned-PDF OCR.
-3. Then: web API around the same core, background ingestion, cloud storage and database.
-4. Later: login, frontend, quality evaluation in CI, extras such as summaries.
-
-## Setup
-
-A virtual environment exists in `.venv/`. Dependencies go in `requirements.txt` as they are added. Run instructions will be added here once `main.py` does something.
+```bash
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+pytest
+ruff check . && ruff format .
+```
