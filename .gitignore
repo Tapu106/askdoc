@@ -25,6 +25,7 @@ htmlcov/
 
 # Local data: uploaded documents and generated databases
 data/
+output/
 uploads/
 *.sqlite
 *.sqlite3

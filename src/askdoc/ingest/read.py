@@ -8,6 +8,8 @@ from typing import Literal
 
 import pymupdf
 
+from askdoc.report import code_block, write_report
+
 Verdict = Literal["OK", "EMPTY", "LEGACY_FONT", "CHECK"]
 
 # Bijoy/SutonnyMJ write very common Bengali signs (for example ে as † or ‡) with these characters.
@@ -15,7 +17,6 @@ LEGACY_MARKERS = frozenset("†‡ˆ‰ŠŒ¨¯")
 LEGACY_MIN_MARKERS = 3
 LEGACY_MIN_SHARE = 0.01  # markers per letter on the page
 MAX_EXAMPLES = 5
-PREVIEW_CHARS = 400
 
 
 class ReadError(Exception):
@@ -35,7 +36,7 @@ def read_pdf(path: Path) -> list[Page]:
     """Return every page of the PDF, in order, including empty ones."""
     with open_pdf(path) as doc:
         pages = []
-        for number, pdf_page in enumerate(doc, start=1):
+        for number, pdf_page in enumerate(doc.pages(), start=1):
             text = clean_text(pdf_page.get_text("text", sort=True))
             verdict, note = judge(text)
             pages.append(Page(path.name, number, text, verdict, note))
@@ -109,7 +110,7 @@ def find_misordered_words(text: str) -> list[str]:
 
 
 def is_bengali(ch: str) -> bool:
-    return "ঀ" <= ch <= "৿"
+    return "\u0980" <= ch <= "\u09ff"
 
 
 def count_scripts(text: str) -> tuple[int, int]:
@@ -119,10 +120,42 @@ def count_scripts(text: str) -> tuple[int, int]:
     return bengali, latin
 
 
+def pages_report(pages: list[Page]) -> str:
+    """Markdown report: a table of all pages, then each page's details and full text."""
+    lines = [
+        f"# {pages[0].source}: pages",
+        "",
+        summary(pages),
+        "",
+        "| Page | Verdict | Bengali letters | Latin letters |",
+        "|---:|---|---:|---:|",
+    ]
+    for page in pages:
+        bengali, latin = count_scripts(page.text)
+        lines.append(f"| {page.number} | {page.verdict} | {bengali} | {latin} |")
+    for page in pages:
+        bengali, latin = count_scripts(page.text)
+        lines += ["", f"## Page {page.number} · {page.verdict}", ""]
+        lines.append(f"Bengali letters: {bengali} · Latin letters: {latin}")
+        if page.note:
+            lines += ["", f"Note: {page.note}"]
+        lines += ["", code_block(page.text) if page.text else "(no text)"]
+    return "\n".join(lines) + "\n"
+
+
+def summary(pages: list[Page]) -> str:
+    """One line, for example: x.pdf: 3 pages, 2 OK, 1 EMPTY."""
+    verdicts = [page.verdict for page in pages]
+    counts = [f"{verdicts.count(v)} {v}" for v in ("OK", "CHECK", "LEGACY_FONT", "EMPTY")]
+    return ", ".join(
+        [f"{pages[0].source}: {len(pages)} pages", *(c for c in counts if c[0] != "0")]
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
-        print("usage: python read.py <file.pdf>", file=sys.stderr)
+        print("usage: python -m askdoc.ingest.read <file.pdf>", file=sys.stderr)
         return 2
     try:
         pages = read_pdf(Path(args[0]))
@@ -130,14 +163,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
 
-    for page in pages:
-        bengali, latin = count_scripts(page.text)
-        print(f"--- {page.source} | page {page.number} | {page.verdict} ---")
-        print(f"bengali letters: {bengali}, latin letters: {latin}")
-        if page.note:
-            print(f"note: {page.note}")
-        print(page.text[:PREVIEW_CHARS])
-        print()
+    path = write_report(pages[0].source, "pages", pages_report(pages))
+    print(summary(pages))
+    print(f"report: {path.as_posix()}")
     return 0
 
 

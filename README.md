@@ -22,4 +22,13 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest
 ```
 
-Run instructions for the app will be added once `main.py` does something.
+## Try the steps built so far
+
+```bash
+python -m askdoc.ingest.read samples/sample_clean.pdf    # step 1: text per page
+python -m askdoc.ingest.chunk samples/sample_long.pdf    # step 2: pieces
+```
+
+Each command prints a one-line summary and writes a readable Markdown report to `output/` (for example `output/sample_long.chunks.md`). Run them from the project root.
+
+Code is in `src/askdoc/`, sample PDFs in `samples/`.

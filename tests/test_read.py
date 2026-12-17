@@ -1,6 +1,7 @@
-"""Step 1 tests: read.py. Case and requirement ids (C1, R3, ...) refer to steps/01-read-pdf.md.
+"""Step 1 tests: askdoc/ingest/read.py.
+Case and requirement ids (C1, R3, ...) refer to steps/01-read-pdf.md.
 
-The sample PDFs and what each page holds are described in tests/fixtures/README.md.
+The sample PDFs and what each page holds are described in samples/README.md.
 """
 
 import subprocess
@@ -9,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from read import Page, ReadError, read_pdf
+from askdoc.ingest.read import Page, ReadError, read_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ROOT / "tests" / "fixtures"
-CLEAN = FIXTURES / "sample_clean.pdf"
-PROBLEMS = FIXTURES / "sample_problems.pdf"
-LOCKED = FIXTURES / "sample_locked.pdf"
-NO_PAGES = FIXTURES / "sample_no_pages.pdf"
+SAMPLES = ROOT / "samples"
+CLEAN = SAMPLES / "sample_clean.pdf"
+PROBLEMS = SAMPLES / "sample_problems.pdf"
+LOCKED = SAMPLES / "sample_locked.pdf"
+NO_PAGES = SAMPLES / "sample_no_pages.pdf"
 
 
 @pytest.fixture(scope="module")
@@ -139,18 +140,23 @@ def test_r7_read_prints_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert captured.err == ""
 
 
-def test_r8_command_prints_each_page() -> None:
+def test_r8_command_reports_each_page(tmp_path: Path) -> None:
+    # Since step 2a the details go to a report file; the console shows a summary.
     result = subprocess.run(
-        [sys.executable, "read.py", str(CLEAN)], cwd=ROOT, capture_output=True, text=True
+        [sys.executable, "-m", "askdoc.ingest.read", str(CLEAN)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 0
-    for expected in ["page 1", "page 2", "page 3", "OK", "EMPTY", "Scholarship Policy"]:
-        assert expected in result.stdout
+    report = (tmp_path / "output" / "sample_clean.pages.md").read_text()
+    for expected in ["Page 1", "Page 2", "Page 3", "OK", "EMPTY", "Scholarship Policy"]:
+        assert expected in report
 
 
 def test_r8_command_reports_error_without_traceback(tmp_path: Path) -> None:
     result = subprocess.run(
-        [sys.executable, "read.py", str(tmp_path / "missing.pdf")],
+        [sys.executable, "-m", "askdoc.ingest.read", str(tmp_path / "missing.pdf")],
         cwd=ROOT,
         capture_output=True,
         text=True,

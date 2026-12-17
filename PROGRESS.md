@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 2. Cut into pieces, phase 1 (requirements), not started
+**Current step:** 3. Embed pieces, phase 1 (requirements), not started
 
 ## Phases per step
 
@@ -19,14 +19,15 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | # | Step | File | Requirements | Tests | Game plan | Implemented | Status |
 |---|------|------|:---:|:---:|:---:|:---:|---|
 | 0 | Project setup | `PROGRESS.md`, `CLAUDE.md` | n/a | n/a | n/a | ✅ | Done |
-| 1 | Read PDF | `read.py` | ✅ | ✅ | ✅ | ✅ | Done: 18 tests pass, ruff clean ([step file](steps/01-read-pdf.md)) |
-| 2 | Cut into pieces | `chunk.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 3 | Embed pieces | `store.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 4 | Save to database | `store.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 5 | Embed question | `store.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 6 | Find closest pieces | `store.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 7 | LLM writes answer | `ask.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
-| 8 | Show answer and sources | `ask.py`, `main.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 1 | Read PDF | `ingest/read.py` | ✅ | ✅ | ✅ | ✅ | Done: 18 tests pass, ruff clean ([step file](steps/01-read-pdf.md)) |
+| 2 | Cut into pieces | `ingest/chunk.py` | ✅ | ✅ | ✅ | ✅ | Done: 25 tests pass (43 total), ruff clean ([step file](steps/02-chunk.md)) |
+| 2a | Readable report file | `ingest/read.py`, `ingest/chunk.py` | ✅ | ✅ | ✅ | ✅ | Done: 10 new tests (53 total), ruff clean ([step file](steps/02a-report.md)) |
+| 3 | Embed pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 4 | Save to database | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 5 | Embed question | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 6 | Find closest pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 7 | LLM writes answer | `answer/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 8 | Show answer and sources | `answer/`, `main.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 9 | Acceptance: 11 test questions | `tests/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
@@ -35,6 +36,12 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
 
 Newest first. One line each: date, decision, why.
 
+File paths in the table are inside `src/askdoc/`.
+
+- 2026-12-12: Step 2a: commands write a Markdown report to `output/` (gitignored) on every run; console shows only a summary and the path.
+- 2026-12-12: Code moved to the `src/askdoc/` package, one subfolder per pipeline stage (`ingest/`, `store/`, `answer/`); sample PDFs moved to top-level `samples/` (user's choice). The package installs in editable mode from `requirements.txt`. This also ends the `chunk` name clash.
+- 2026-12-12: Step 2 done. Kept the name `chunk.py` despite the clash with the built-in `chunk` module (ruff setting added; Python 3.13 drops that module). Found: PyMuPDF loses some Bengali letters from Chrome-printed PDFs while the page still says `OK` (step 1 issue, open).
+- 2026-12-12: Step 2: skip `LEGACY_FONT` pages; count tokens with the XLM-RoBERTa tokenizer (shared by BGE-M3 and multilingual-E5, so the model pick can wait); one heading level, carried across pages; add `sample_long.pdf` fixture.
 - 2026-12-12: Test PDFs are committed sample files in `tests/fixtures/` (user's choice), not generated during tests. Reusable by later steps.
 - 2026-12-12: Step 1: `read.py` reads one file; legacy font is flagged per page (`LEGACY_FONT`), not a hard stop; 1+ wrongly ordered word means `CHECK`; test PDFs are generated in code.
 - 2026-12-12: Accepted in plan doc: SQLite with in-memory search; piece size ~300 tokens; top 5 + tuned threshold; duplicate file skipped, changed file replaced. Embedding item ticked, but BGE-M3 vs multilingual-E5 still to pick in step 3. Still open: LLM provider, Banglish.

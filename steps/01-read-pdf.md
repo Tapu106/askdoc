@@ -1,6 +1,8 @@
 # Step 1: Read PDF
 
-File: `read.py` · Status: Done ✅
+File: `src/askdoc/ingest/read.py` · Status: Done ✅
+
+> Moved 2026-12-12: code now lives in `src/askdoc/` and sample PDFs in `samples/`. Paths and commands below are as they were when this step was built; today `read.py` is `src/askdoc/ingest/read.py`, run as `python -m askdoc.ingest.read`.
 
 ## 1. Requirements 🔒
 
