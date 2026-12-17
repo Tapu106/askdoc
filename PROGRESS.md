@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 3. Embed pieces, phase 1 (requirements), not started
+**Current step:** 4. Save to database, phase 1 (requirements), not started
 
 ## Phases per step
 
@@ -22,7 +22,7 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 1 | Read PDF | `ingest/read.py` | ✅ | ✅ | ✅ | ✅ | Done: 18 tests pass, ruff clean ([step file](steps/01-read-pdf.md)) |
 | 2 | Cut into pieces | `ingest/chunk.py` | ✅ | ✅ | ✅ | ✅ | Done: 25 tests pass (43 total), ruff clean ([step file](steps/02-chunk.md)) |
 | 2a | Readable report file | `ingest/read.py`, `ingest/chunk.py` | ✅ | ✅ | ✅ | ✅ | Done: 10 new tests (53 total), ruff clean ([step file](steps/02a-report.md)) |
-| 3 | Embed pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 3 | Embed pieces | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 14 tests pass (67 total), ruff clean ([step file](steps/03-embed.md)) |
 | 4 | Save to database | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 5 | Embed question | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 6 | Find closest pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
@@ -37,6 +37,9 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
 Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
+
+- 2026-12-17: Step 3 done. Model cache is 4.3 GB (transformers adds a safetensors copy). Cross-language check passes: translation pairs score 0.80-0.92, unrelated 0.42-0.49.
+- 2026-12-17: Step 3: embedding model BAAI/bge-m3 (best Bengali, no prefixes, same tokenizer as chunking), library sentence-transformers, embed report includes a piece-by-piece similarity table. Vectors stay in memory; step 4 saves them.
 
 - 2026-12-12: Step 2a: commands write a Markdown report to `output/` (gitignored) on every run; console shows only a summary and the path.
 - 2026-12-12: Code moved to the `src/askdoc/` package, one subfolder per pipeline stage (`ingest/`, `store/`, `answer/`); sample PDFs moved to top-level `samples/` (user's choice). The package installs in editable mode from `requirements.txt`. This also ends the `chunk` name clash.

@@ -1,7 +1,15 @@
 """Settings for askdoc, in one place."""
 
-# Same tokenizer as the embedding model. BGE-M3 and multilingual-E5 share it (XLM-RoBERTa).
-TOKENIZER_NAME = "BAAI/bge-m3"
+# Embedding model, used for pieces (step 3) and questions (step 5). Changing it means
+# re-embedding everything. BGE-M3 needs no prefixes; multilingual-E5 needs
+# "passage: " and "query: ".
+EMBED_MODEL = "BAAI/bge-m3"
+EMBED_PASSAGE_PREFIX = ""
+EMBED_QUERY_PREFIX = ""
+EMBED_BATCH_SIZE = 16
+
+# Token counting uses the embedding model's own tokenizer, so counts match what it reads.
+TOKENIZER_NAME = EMBED_MODEL
 
 # Piece size, counted on the text that gets embedded, file and heading prefix included.
 CHUNK_MAX_TOKENS = 300
