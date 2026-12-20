@@ -23,6 +23,11 @@ QUESTION_MAX_TOKENS = 300
 SEARCH_TOP_K = 5
 SEARCH_THRESHOLD = 0.55
 
+# LLM that writes the answer (step 7): a local model served by Ollama.
+OLLAMA_URL = "http://localhost:11434"
+OLLAMA_MODEL = "qwen3.5:4b"
+LLM_TIMEOUT_SECONDS = 120  # the first call also loads the model into memory
+
 # Local database of saved pieces and vectors, relative to the folder you run from. Gitignored.
 DB_PATH = "data/askdoc.db"
 

@@ -31,9 +31,12 @@ python -m askdoc.store.embed samples/sample_long.pdf     # step 3: vectors + sim
 python -m askdoc.store.db add samples/sample_long.pdf     # step 4: save to data/askdoc.db
 python -m askdoc.store.db list                           # step 4: saved files (also: remove <name>)
 python -m askdoc.store.search "বৃত্তি কত টাকা মাসে?"        # step 6: closest saved pieces, no LLM
+python -m askdoc.answer.ask "বৃত্তি কত টাকা মাসে?"          # step 7: answer from the pieces, local LLM
 ```
 
 The first embed run downloads the BGE-M3 model (about 4.3 GB in `~/.cache/huggingface`) once.
+
+Step 7 needs [Ollama](https://ollama.com) running with the answer model: `ollama pull qwen3.5:4b` (3.4 GB), then `ollama serve` if it isn't already running. Nothing leaves your computer.
 
 Each command prints a one-line summary and writes a readable Markdown report to `output/` (for example `output/sample_long.chunks.md`). Run them from the project root.
 
