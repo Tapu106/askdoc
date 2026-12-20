@@ -15,5 +15,8 @@ TOKENIZER_NAME = EMBED_MODEL
 CHUNK_MAX_TOKENS = 300
 CHUNK_OVERLAP_SENTENCES = 1
 
+# Local database of saved pieces and vectors, relative to the folder you run from. Gitignored.
+DB_PATH = "data/askdoc.db"
+
 # Report files from the commands, relative to the folder you run them from. Gitignored.
 OUTPUT_DIR = "output"
