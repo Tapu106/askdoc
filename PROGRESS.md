@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 6. Find closest pieces, phase 1 (requirements), not started
+**Current step:** 7. LLM writes answer, phase 1 (requirements), not started
 
 ## Phases per step
 
@@ -25,7 +25,7 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 3 | Embed pieces | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 14 tests pass (67 total), ruff clean ([step file](steps/03-embed.md)) |
 | 4 | Save to database | `store/db.py` | ✅ | ✅ | ✅ | ✅ | Done: 20 tests pass (87 total), ruff clean ([step file](steps/04-save.md)) |
 | 5 | Embed question | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 16 tests pass (103 total), ruff clean ([step file](steps/05-question.md)) |
-| 6 | Find closest pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 6 | Find closest pieces | `store/search.py` | ✅ | ✅ | ✅ | ✅ | Done: 23 tests pass (126 total), ruff clean ([step file](steps/06-search.md)) |
 | 7 | LLM writes answer | `answer/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 8 | Show answer and sources | `answer/`, `main.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 9 | Acceptance: 11 test questions | `tests/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
@@ -38,6 +38,8 @@ Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
 
+- 2026-12-20: Step 6 done. `search` returns the top 5 pieces scoring ≥ 0.55, checked against the database (empty, wrong model) before loading the model; `python -m askdoc.store.search "<question>"` shows the top 5 marked pass/below.
+- 2026-12-20: Step 6: top 5, each piece must score ≥ 0.55 (measured: answers 0.61-0.77, close-topic non-answers 0.45-0.46, unrelated 0.25-0.34); overlapping pieces both kept; search-only command shows all top 5 marked. Threshold retuned in step 9.
 - 2026-12-20: Step 5 done. `embed_question` cleans (NFC, spaces), refuses empty or over-300-token questions, and reuses `embed_texts`, so questions and pieces share model and normalizing.
 - 2026-12-20: Step 5: `embed_question` goes in `store/embed.py`; questions over 300 tokens are refused, not trimmed; Banglish out of scope for v1 (measured: scores like an unrelated question); no command, step 6 adds search-only.
 - 2026-12-20: Step 4 done. `python -m askdoc.store.db add|remove|list` saves to `data/askdoc.db` with plain `sqlite3`; writes happen in one transaction after embedding, so a failure never loses old pieces.

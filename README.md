@@ -30,6 +30,7 @@ python -m askdoc.ingest.chunk samples/sample_long.pdf    # step 2: pieces
 python -m askdoc.store.embed samples/sample_long.pdf     # step 3: vectors + similarity table
 python -m askdoc.store.db add samples/sample_long.pdf     # step 4: save to data/askdoc.db
 python -m askdoc.store.db list                           # step 4: saved files (also: remove <name>)
+python -m askdoc.store.search "বৃত্তি কত টাকা মাসে?"        # step 6: closest saved pieces, no LLM
 ```
 
 The first embed run downloads the BGE-M3 model (about 4.3 GB in `~/.cache/huggingface`) once.

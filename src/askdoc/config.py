@@ -18,6 +18,11 @@ CHUNK_OVERLAP_SENTENCES = 1
 # Longest question accepted, same tokenizer. Longer questions are refused, not cut.
 QUESTION_MAX_TOKENS = 300
 
+# Search: how many pieces to return, and the lowest score a piece needs to be kept.
+# Retuned on the 11 test questions in step 9.
+SEARCH_TOP_K = 5
+SEARCH_THRESHOLD = 0.55
+
 # Local database of saved pieces and vectors, relative to the folder you run from. Gitignored.
 DB_PATH = "data/askdoc.db"
 
