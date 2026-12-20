@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 5. Embed question, phase 1 (requirements), not started
+**Current step:** 6. Find closest pieces, phase 1 (requirements), not started
 
 ## Phases per step
 
@@ -24,7 +24,7 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 2a | Readable report file | `ingest/read.py`, `ingest/chunk.py` | ✅ | ✅ | ✅ | ✅ | Done: 10 new tests (53 total), ruff clean ([step file](steps/02a-report.md)) |
 | 3 | Embed pieces | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 14 tests pass (67 total), ruff clean ([step file](steps/03-embed.md)) |
 | 4 | Save to database | `store/db.py` | ✅ | ✅ | ✅ | ✅ | Done: 20 tests pass (87 total), ruff clean ([step file](steps/04-save.md)) |
-| 5 | Embed question | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 5 | Embed question | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 16 tests pass (103 total), ruff clean ([step file](steps/05-question.md)) |
 | 6 | Find closest pieces | `store/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 7 | LLM writes answer | `answer/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 | 8 | Show answer and sources | `answer/`, `main.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
@@ -38,6 +38,8 @@ Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
 
+- 2026-12-20: Step 5 done. `embed_question` cleans (NFC, spaces), refuses empty or over-300-token questions, and reuses `embed_texts`, so questions and pieces share model and normalizing.
+- 2026-12-20: Step 5: `embed_question` goes in `store/embed.py`; questions over 300 tokens are refused, not trimmed; Banglish out of scope for v1 (measured: scores like an unrelated question); no command, step 6 adds search-only.
 - 2026-12-20: Step 4 done. `python -m askdoc.store.db add|remove|list` saves to `data/askdoc.db` with plain `sqlite3`; writes happen in one transaction after embedding, so a failure never loses old pieces.
 - 2026-12-20: Step 4: commands `add`, `remove`, `list`; a file is known by content hash first, then by name; a database made with another model refuses new files; vectors saved as raw float32 bytes; heading column added so a re-embed never needs the PDF.
 - 2026-12-17: Step 3 done. Model cache is 4.3 GB (transformers adds a safetensors copy). Cross-language check passes: translation pairs score 0.80-0.92, unrelated 0.42-0.49.

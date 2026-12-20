@@ -1,6 +1,7 @@
 """Turn pieces into vectors: lists of numbers where close meaning gives close vectors."""
 
 import sys
+import unicodedata
 from functools import cache
 from pathlib import Path
 
@@ -40,6 +41,20 @@ def embed_pieces(pieces: list[Piece]) -> np.ndarray:
                 f"piece {piece.number} has {tokens} tokens, over the model limit of {limit}"
             )
     return embed_texts(texts)
+
+
+def embed_question(question: str) -> np.ndarray:
+    """Clean the question like the PDF text, then embed it with the query prefix. Shape (size,)."""
+    text = " ".join(unicodedata.normalize("NFC", question).split())
+    if not text:
+        raise ValueError("empty question")
+    text = config.EMBED_QUERY_PREFIX + text
+    tokens = count_tokens(text)
+    if tokens > config.QUESTION_MAX_TOKENS:
+        raise ValueError(
+            f"question has {tokens} tokens, over the limit of {config.QUESTION_MAX_TOKENS}"
+        )
+    return embed_texts([text])[0]
 
 
 def main(argv: list[str] | None = None) -> int:

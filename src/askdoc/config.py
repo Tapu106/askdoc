@@ -15,6 +15,9 @@ TOKENIZER_NAME = EMBED_MODEL
 CHUNK_MAX_TOKENS = 300
 CHUNK_OVERLAP_SENTENCES = 1
 
+# Longest question accepted, same tokenizer. Longer questions are refused, not cut.
+QUESTION_MAX_TOKENS = 300
+
 # Local database of saved pieces and vectors, relative to the folder you run from. Gitignored.
 DB_PATH = "data/askdoc.db"
 
