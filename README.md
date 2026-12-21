@@ -4,6 +4,29 @@ A strict question-and-answer chatbot over your own PDFs. It answers only from th
 
 Learning project, inspired by Google NotebookLM.
 
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph add["Add a file (once per file)"]
+        direction LR
+        R["1. Read PDF<br/>text per page"] --> C["2. Cut into pieces<br/>~300 tokens"]
+        C --> E["3. Embed pieces<br/>BGE-M3"] --> S[("4. Save<br/>SQLite")]
+    end
+    subgraph ask["Ask a question (every time)"]
+        direction LR
+        Q["5. Embed question<br/>same BGE-M3"] --> F["6. Search<br/>top 5, score ≥ 0.40"]
+        F --> L["7. LLM answers<br/>local Ollama, qwen3.5:4b"] --> A["8. Show answer<br/>with file and page"]
+    end
+    S --> F
+    F -. nothing kept .-> N["Not found in the document"]
+    L -. found: false .-> N
+```
+
+- The LLM sees only the kept pieces and must cite them by number; code checks the reply.
+- The code picks the answer language from the question (any Bengali letter means Bengali) and tells the LLM.
+- Everything runs on your computer.
+
 ## Status
 
 Built step by step. See [PROGRESS.md](PROGRESS.md) for where things stand and [steps/](steps/) for each step's requirements, tests and plan.
