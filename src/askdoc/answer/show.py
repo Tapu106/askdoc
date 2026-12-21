@@ -4,10 +4,9 @@ import logging
 import re
 
 from askdoc import config
-from askdoc.answer.ask import Answer
+from askdoc.domain import NOT_FOUND, Answer, Result
 from askdoc.ingest.chunk import split_sentences
 from askdoc.log import plural
-from askdoc.store.search import NOT_FOUND, Result
 
 log = logging.getLogger(__name__)
 MARKER = re.compile(r"\s*\[(\d+)\]")  # a citation like [2], with the space before it

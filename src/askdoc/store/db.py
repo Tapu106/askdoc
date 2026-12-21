@@ -1,10 +1,11 @@
-"""Save pieces and their vectors in a local SQLite file, so questions never re-read the PDF."""
+"""Save pieces and their vectors in a local SQLite file, so questions never re-read the PDF.
 
-import hashlib
+Storage only: reading, cutting and embedding a file happen in askdoc/add.py.
+"""
+
 import logging
 import sqlite3
 import sys
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -12,10 +13,8 @@ from pathlib import Path
 import numpy as np
 
 from askdoc import config
-from askdoc.ingest.chunk import Piece, chunk_pages
-from askdoc.ingest.read import ReadError, read_pdf
+from askdoc.domain import AskdocError, Piece
 from askdoc.log import plural, setup_log
-from askdoc.store.embed import embed_pieces
 
 log = logging.getLogger("askdoc.store.db")  # not __name__: run as a command it is "__main__"
 
@@ -38,18 +37,11 @@ CREATE TABLE IF NOT EXISTS pieces (
 );
 """
 
-USAGE = "usage: python -m askdoc.store.db add <file.pdf> | remove <name> | list"
+USAGE = "usage: python -m askdoc.store.db remove <name> | list  (add: python -m askdoc.add)"
 
 
-class DbError(Exception):
+class DbError(AskdocError):
     """A file that cannot be added or removed, with a message for the user."""
-
-
-@dataclass(frozen=True)
-class Added:
-    status: str  # "saved", "replaced", "unchanged" or "copy"
-    name: str  # the name the file is saved under
-    pieces: int
 
 
 @dataclass(frozen=True)
@@ -69,43 +61,36 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def add_file(conn: sqlite3.Connection, path: Path) -> Added:
-    """Read, chunk and embed a PDF, then save it in one transaction. Unchanged files are skipped."""
-    pages = read_pdf(path)  # first, so a missing or locked file gives its usual error
-    name = path.name
-    log.info(f"step 1  read {name}: {plural(len(pages), 'page')}")
-    file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+def find_by_hash(conn: sqlite3.Connection, file_hash: str) -> str | None:
+    """The name a file with this content is saved under, if any."""
+    row = conn.execute("SELECT name FROM sources WHERE hash = ?", (file_hash,)).fetchone()
+    return row[0] if row else None
 
-    same = conn.execute("SELECT name FROM sources WHERE hash = ?", (file_hash,)).fetchone()
-    if same:
-        saved = count_pieces(conn, same[0])
-        return Added("unchanged" if same[0] == name else "copy", same[0], saved)
 
-    other = conn.execute(
-        "SELECT model FROM sources WHERE model != ? LIMIT 1", (config.EMBED_MODEL,)
-    ).fetchone()
-    if other:
-        raise DbError(
-            f"database was built with {other[0]}, not {config.EMBED_MODEL}; "
-            "re-embed everything or switch the model back"
-        )
+def saved_model(conn: sqlite3.Connection) -> str | None:
+    """The embedding model the saved vectors came from; None when nothing is saved."""
+    row = conn.execute("SELECT model FROM sources LIMIT 1").fetchone()
+    return row[0] if row else None
 
-    pieces = chunk_pages(pages)
-    if not pieces:
-        raise DbError(f"{name}: no pieces, every page is empty or unreadable")
-    log.info(f"step 2  cut into {plural(len(pieces), 'piece')}")
-    start = time.perf_counter()
-    vectors = embed_pieces(pieces)  # slow and can fail: done before anything is written
-    seconds = time.perf_counter() - start
-    count = plural(len(pieces), "piece")
-    log.info(f"step 3  embedded {count} with {config.EMBED_MODEL} ({seconds:.1f} s)")
 
+def save_file(
+    conn: sqlite3.Connection,
+    name: str,
+    file_hash: str,
+    model: str,
+    pieces: list[Piece],
+    vectors: np.ndarray,
+) -> bool:
+    """Save a file's pieces and vectors in one transaction, replacing a file of the same name.
+
+    Returns True when an older version was replaced.
+    """
     with conn:  # one transaction: commits at the end, rolls back on any error
         replaced = conn.execute("DELETE FROM sources WHERE name = ?", (name,)).rowcount
         added = datetime.now().strftime("%Y-%m-%d %H:%M")
         source_id = conn.execute(
             "INSERT INTO sources (name, hash, model, added) VALUES (?, ?, ?, ?)",
-            (name, file_hash, config.EMBED_MODEL, added),
+            (name, file_hash, model, added),
         ).lastrowid
         conn.executemany(
             "INSERT INTO pieces (source_id, page, number, heading, text, vector) "
@@ -117,7 +102,7 @@ def add_file(conn: sqlite3.Connection, path: Path) -> Added:
         )
     db_file = Path(conn.execute("PRAGMA database_list").fetchone()[2]).name
     log.info(f"step 4  saved {plural(len(pieces), 'piece')} to {db_file}")
-    return Added("replaced" if replaced else "saved", name, len(pieces))
+    return bool(replaced)
 
 
 def remove_file(conn: sqlite3.Connection, name: str) -> int:
@@ -164,16 +149,13 @@ def main(argv: list[str] | None = None) -> int:
     args = [a for a in args if a not in ("-q", "--quiet")]
     setup_log(quiet)
     command = args[0] if args else ""
-    if (command, len(args)) not in {("add", 2), ("remove", 2), ("list", 1)}:
+    if (command, len(args)) not in {("remove", 2), ("list", 1)}:
         print(USAGE, file=sys.stderr)
         return 2
 
     conn = connect(Path(config.DB_PATH))
     try:
-        if command == "add":
-            result = add_file(conn, Path(args[1]))
-            print(add_message(result))
-        elif command == "remove":
+        if command == "remove":
             print(f"{args[1]}: removed {remove_file(conn, args[1])} pieces")
         else:
             sources = list_sources(conn)
@@ -182,23 +164,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{s.name:<{width}}   {s.pieces:>3} pieces   {s.model}   added {s.added}")
             if not sources:
                 print("no files saved")
-    except (ReadError, DbError) as error:
+    except DbError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    except Exception as error:  # model download or database problems, several error types
-        print(f"error: cannot {command} {args[1]}: {error}", file=sys.stderr)
+    except sqlite3.Error as error:
+        print(f"error: cannot {' '.join(args)}: {error}", file=sys.stderr)
         return 1
     finally:
         conn.close()
     return 0
-
-
-def add_message(result: Added) -> str:
-    if result.status == "unchanged":
-        return f"{result.name}: unchanged, skipped"
-    if result.status == "copy":
-        return f"same content as {result.name}, already saved, skipped"
-    return f"{result.name}: {result.status} {result.pieces} pieces to {config.DB_PATH}"
 
 
 if __name__ == "__main__":

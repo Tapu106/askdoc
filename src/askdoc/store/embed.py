@@ -1,15 +1,14 @@
 """Turn pieces into vectors: lists of numbers where close meaning gives close vectors."""
 
 import sys
-import unicodedata
-from functools import cache
 from pathlib import Path
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from askdoc import config
-from askdoc.ingest.chunk import Piece, chunk_pages, count_tokens
+from askdoc.domain import AskdocError, Embedder, Piece, normalize
+from askdoc.ingest.chunk import chunk_pages, count_tokens
 from askdoc.ingest.read import ReadError, read_pdf
 from askdoc.report import table_cell, write_report
 
@@ -17,22 +16,38 @@ from askdoc.report import table_cell, write_report
 SPECIAL_TOKENS = 2
 
 
-@cache
-def load_model() -> SentenceTransformer:
-    """Load the model once; the first call downloads it (about 2.3 GB) and caches it."""
-    return SentenceTransformer(config.EMBED_MODEL, device="cpu")  # CPU for steady numbers
+class SentenceEmbedder:
+    """The embedding model from config, on the CPU. Loads on first use, then stays loaded."""
+
+    def __init__(self, name: str = config.EMBED_MODEL) -> None:
+        self.name = name
+        self._model: SentenceTransformer | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def model(self) -> SentenceTransformer:
+        """The first call downloads the model (about 2.3 GB) once and caches it on disk."""
+        if self._model is None:
+            self._model = SentenceTransformer(self.name, device="cpu")  # CPU for steady numbers
+        return self._model
+
+    def max_tokens(self) -> int:
+        return self.model().max_seq_length - SPECIAL_TOKENS
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        """One vector of length 1 per text, in order. Shape (len(texts), model size)."""
+        return self.model().encode(
+            texts, batch_size=config.EMBED_BATCH_SIZE, normalize_embeddings=True
+        )
 
 
-def embed_texts(texts: list[str]) -> np.ndarray:
-    """One vector of length 1 per text, in order. Shape (len(texts), model size)."""
-    return load_model().encode(texts, batch_size=config.EMBED_BATCH_SIZE, normalize_embeddings=True)
-
-
-def embed_pieces(pieces: list[Piece]) -> np.ndarray:
+def embed_pieces(pieces: list[Piece], embedder: Embedder) -> np.ndarray:
     """Embed each piece's embed_text with the passage prefix. Vector N belongs to piece N."""
     if not pieces:
         return np.empty((0, 0), dtype=np.float32)
-    limit = load_model().max_seq_length - SPECIAL_TOKENS
+    limit = embedder.max_tokens()
     texts = [config.EMBED_PASSAGE_PREFIX + piece.embed_text for piece in pieces]
     for piece, text in zip(pieces, texts, strict=True):
         tokens = count_tokens(text)
@@ -40,21 +55,21 @@ def embed_pieces(pieces: list[Piece]) -> np.ndarray:
             raise ValueError(
                 f"piece {piece.number} has {tokens} tokens, over the model limit of {limit}"
             )
-    return embed_texts(texts)
+    return embedder.embed(texts)
 
 
-def embed_question(question: str) -> np.ndarray:
+def embed_question(question: str, embedder: Embedder) -> np.ndarray:
     """Clean the question like the PDF text, then embed it with the query prefix. Shape (size,)."""
-    text = " ".join(unicodedata.normalize("NFC", question).split())
+    text = " ".join(normalize(question).split())
     if not text:
-        raise ValueError("empty question")
+        raise AskdocError("empty question")
     text = config.EMBED_QUERY_PREFIX + text
     tokens = count_tokens(text)
     if tokens > config.QUESTION_MAX_TOKENS:
-        raise ValueError(
+        raise AskdocError(
             f"question has {tokens} tokens, over the limit of {config.QUESTION_MAX_TOKENS}"
         )
-    return embed_texts([text])[0]
+    return embedder.embed([text])[0]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,15 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     except ReadError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    embedder = SentenceEmbedder()
     try:
-        model = load_model()
+        size = embedder.model().get_sentence_embedding_dimension()
     except Exception as error:  # download or cache problems, several error types
-        print(f"error: cannot load model {config.EMBED_MODEL}: {error}", file=sys.stderr)
+        print(f"error: cannot load model {embedder.name}: {error}", file=sys.stderr)
         return 1
 
     pieces = chunk_pages(pages)
-    vectors = embed_pieces(pieces)
-    line = summary(pages[0].source, len(pieces), model.get_sentence_embedding_dimension())
+    vectors = embed_pieces(pieces, embedder)
+    line = summary(pages[0].source, len(pieces), size)
     path = write_report(pages[0].source, "embeddings", embeddings_report(line, pieces, vectors))
     print(line)
     print(f"report: {path.as_posix()}")

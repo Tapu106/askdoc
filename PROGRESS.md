@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** none. Version 1 done (step 9 acceptance: 21 of 21 pass)
+**Current step:** none. Step 10 done on branch `refactor/step-10-structure`, not merged yet
 
 ## Phases per step
 
@@ -32,6 +32,7 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 8b | Quote the supporting sentence | `answer/show.py` | ✅ | ✅ | ✅ | ✅ | Done: 12 tests pass (204 total), ruff clean ([step file](steps/08b-quote.md)) |
 | 9 | Acceptance: 11 test questions | `tests/test_acceptance.py` | ✅ | ✅ | ✅ | ✅ | 21 of 21 pass after step 9a ([step file](steps/09-acceptance.md)) |
 | 9a | Answer in the question's language | `answer/ask.py` | ✅ | ✅ | ✅ | ✅ | 232 pass; q8 answers in English, q9 says দুপুর ৪টা (accepted) ([step file](steps/09a-language.md)) |
+| 10 | Code structure clean-up | `domain.py`, `add.py`, `store/`, `answer/` | ✅ | ✅ | ✅ | ✅ | Done: 260 pass incl. 21 live acceptance, ruff clean; add command is `python -m askdoc.add` ([step file](steps/10-structure.md)) |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
 
@@ -41,6 +42,7 @@ Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
 
+- 2026-12-21: Step 10 done: shared types, errors, interfaces and rules in `domain.py`; `add.py` and `main.py` are the only places that connect stages and pass in the model and LLM; `db.py` only stores; one base error `AskdocError`. No behavior change; add command moved to `python -m askdoc.add`.
 - 2026-12-21: Step 9 done, version 1 done: all 11 acceptance questions pass live with qwen3.5:4b (21 of 21 checks). No pipeline code in step 9; its fixes are step 9a.
 - 2026-12-21: Step 9a done: code picks the answer language from the question (any Bengali letter → Bengali) and names it on the prompt's last line; a time rule maps am/pm to সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত. Time rule kept with দুপুর (user's choice); question 9's check accepts দুপুর ৪টা for 4 pm, still catches সকাল.
 

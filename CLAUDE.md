@@ -36,13 +36,13 @@ Add a file (once per file):
 1. **Read PDF** (`ingest/read.py`): text per page, page number kept, NFC-normalized.
 2. **Cut into pieces** (`ingest/chunk.py`): recursive, sentence-based splitting (`।` `.` `?` `!`), about 300 tokens, one sentence of overlap, `file › heading` prefix on each piece. Never across pages.
 3. **Embed pieces** (`store/`): multilingual model (BGE-M3 or multilingual-E5).
-4. **Save** (`store/`): local SQLite, pieces with text, page and vector.
+4. **Save** (`store/`): local SQLite, pieces with text, page and vector. `add.py` connects steps 1-4.
 
 Ask a question (every time):
 5. **Embed question** (`store/`) with the same model.
 6. **Find closest pieces** (`store/`): top 5, not-found threshold.
 7. **LLM writes answer** (`answer/`) from the retrieved pieces only.
-8. **Show answer and sources** (`answer/`, `main.py`): file name and page per source.
+8. **Show answer and sources** (`answer/`, `main.py`): file name and page per source. `main.py` connects steps 5-8.
 
 Paths are inside `src/askdoc/`. Full plan with cases and requirements per step: [AskDoc plan v1](https://claude.ai/artifact/AQf3Noj3vXCzsDbcEGy7dZ).
 
@@ -64,7 +64,9 @@ Paths are inside `src/askdoc/`. Full plan with cases and requirements per step: 
 ## Coding conventions
 
 - Code lives in the `src/askdoc/` package, one subfolder per pipeline stage: `ingest/` (steps 1-2), `store/` (3-6), `answer/` (7-8). One job per file. Create a subfolder when its first step starts.
-- Run a module as `python -m askdoc.ingest.chunk <file.pdf>`. `pip install -r requirements.txt` installs the package in editable mode.
+- Shared types (`Page`, `Piece`, `Result`, `Answer`), errors (`AskdocError`), interfaces (`Embedder`, `LLM`) and common rules live in `domain.py`. A stage imports from `domain.py` and earlier stages only, never a later one. `store/db.py` only stores.
+- `add.py` (add a file) and `main.py` (ask) are the only places that connect stages. They build the real embedding model and LLM and pass them in; tests pass fakes (`tests/conftest.py`).
+- Add a file with `python -m askdoc.add <file.pdf>`, ask with `python -m askdoc.main`. Debug a stage with `python -m askdoc.ingest.chunk <file.pdf>`. `pip install -r requirements.txt` installs the package in editable mode.
 - Functions take data in and return data out. No hidden global state.
 - Settings (model name, chunk size, database path, threshold) live in `src/askdoc/config.py`.
 - Type hints on all functions. Format and lint with `ruff`.

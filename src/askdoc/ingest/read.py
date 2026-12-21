@@ -2,15 +2,12 @@
 
 import sys
 import unicodedata
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import pymupdf
 
+from askdoc.domain import AskdocError, Page, Verdict, is_bengali, normalize
 from askdoc.report import code_block, write_report
-
-Verdict = Literal["OK", "EMPTY", "LEGACY_FONT", "CHECK"]
 
 # Bijoy/SutonnyMJ write very common Bengali signs (for example ে as † or ‡) with these characters.
 LEGACY_MARKERS = frozenset("†‡ˆ‰ŠŒ¨¯")
@@ -19,17 +16,8 @@ LEGACY_MIN_SHARE = 0.01  # markers per letter on the page
 MAX_EXAMPLES = 5
 
 
-class ReadError(Exception):
+class ReadError(AskdocError):
     """The file cannot be read at all."""
-
-
-@dataclass(frozen=True)
-class Page:
-    source: str  # file name only
-    number: int  # 1-based, matches the page number a reader sees
-    text: str
-    verdict: Verdict
-    note: str  # empty when verdict is OK
 
 
 def read_pdf(path: Path) -> list[Page]:
@@ -66,7 +54,7 @@ def open_pdf(path: Path) -> pymupdf.Document:
 
 def clean_text(raw: str) -> str:
     """NFC-normalize, trim line ends, drop blank lines at the start and end. Keep line breaks."""
-    lines = [line.rstrip() for line in unicodedata.normalize("NFC", raw).splitlines()]
+    lines = [line.rstrip() for line in normalize(raw).splitlines()]
     return "\n".join(lines).strip("\n")
 
 
@@ -107,10 +95,6 @@ def find_misordered_words(text: str) -> list[str]:
         for word in text.split()
         if is_bengali(word[0]) and unicodedata.category(word[0]).startswith("M")
     ]
-
-
-def is_bengali(ch: str) -> bool:
-    return "\u0980" <= ch <= "\u09ff"
 
 
 def count_scripts(text: str) -> tuple[int, int]:

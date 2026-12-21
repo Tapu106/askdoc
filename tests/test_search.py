@@ -3,6 +3,7 @@ Case and requirement ids (C1, R3, ...) refer to steps/06-search.md.
 
 Fake tests save hand-made 4-number vectors, so every score is known in advance.
 Tests marked "real model" use BAAI/bge-m3 from the cache.
+Step 10: the embedding model is passed in; a fake one stands for "every question embeds to v".
 """
 
 import os
@@ -14,11 +15,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from askdoc.add import add_file
+from askdoc.domain import AskdocError, ModelMismatchError
+from conftest import FakeEmbedder
 
 from askdoc import config
 from askdoc.ingest.chunk import Piece
-from askdoc.store import db, search
-from askdoc.store.db import add_file, connect
+from askdoc.store.db import connect
+from askdoc.store.embed import SentenceEmbedder
 from askdoc.store.search import Result, SearchError, top_pieces
 from askdoc.store.search import search as find
 
@@ -37,24 +41,16 @@ CLEAN_VECTORS = np.stack([unit(1, 0, 0, 0), unit(0, 1, 0, 0), unit(0, 0, 1, 0)])
 
 
 @pytest.fixture
-def conn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> sqlite3.Connection:
+def conn(tmp_path: Path) -> sqlite3.Connection:
     """A database holding sample_clean with CLEAN_VECTORS."""
-    monkeypatch.setattr(db, "embed_pieces", lambda pieces: CLEAN_VECTORS[: len(pieces)])
     conn = connect(tmp_path / "askdoc.db")
-    add_file(conn, CLEAN)
+    add_file(conn, CLEAN, FakeEmbedder(lambda texts: CLEAN_VECTORS[: len(texts)]))
     return conn
 
 
-def ask(monkeypatch: pytest.MonkeyPatch, vector: np.ndarray) -> list[str]:
-    """Make every question embed to this vector. Returns the questions it was given."""
-    asked: list[str] = []
-
-    def fake(question: str) -> np.ndarray:
-        asked.append(question)
-        return vector
-
-    monkeypatch.setattr(search, "embed_question", fake)
-    return asked
+def ask(vector: np.ndarray) -> FakeEmbedder:
+    """A model that embeds every question to this vector; its .calls holds what it was given."""
+    return FakeEmbedder(lambda texts: np.stack([vector] * len(texts)))
 
 
 def headings(results: list[Result]) -> list[str]:
@@ -75,8 +71,8 @@ def test_r1_r3_settings_in_config() -> None:
 def test_r1_r2_best_first_with_score_and_piece(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask(monkeypatch, unit(0.3, 0.9, 0.6, 0))  # Payment > Renewal > Eligibility
-    results = top_pieces(conn, "How much?")
+    model = ask(unit(0.3, 0.9, 0.6, 0))  # Payment > Renewal > Eligibility
+    results = top_pieces(conn, "How much?", model)
     assert headings(results) == ["Payment", "Renewal", "Eligibility"]
     scores = [result.score for result in results]
     assert scores == sorted(scores, reverse=True)
@@ -89,93 +85,93 @@ def test_r1_r2_best_first_with_score_and_piece(
 
 def test_r1_at_most_top_k(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "SEARCH_TOP_K", 2)
-    ask(monkeypatch, unit(0.3, 0.9, 0.6, 0))
-    assert headings(top_pieces(conn, "How much?")) == ["Payment", "Renewal"]
+    model = ask(unit(0.3, 0.9, 0.6, 0))
+    assert headings(top_pieces(conn, "How much?", model)) == ["Payment", "Renewal"]
 
 
 def test_r3_pieces_below_threshold_left_out(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config, "SEARCH_THRESHOLD", 0.55)  # fake scores are picked around 0.55
-    ask(monkeypatch, unit(0.3, 0.9, 0.6, 0))  # scores 0.27, 0.80, 0.53
-    assert headings(find(conn, "How much?")) == ["Payment"]
+    model = ask(unit(0.3, 0.9, 0.6, 0))  # scores 0.27, 0.80, 0.53
+    assert headings(find(conn, "How much?", model)) == ["Payment"]
     monkeypatch.setattr(config, "SEARCH_THRESHOLD", 0.5)
-    assert headings(find(conn, "How much?")) == ["Payment", "Renewal"]
+    assert headings(find(conn, "How much?", model)) == ["Payment", "Renewal"]
 
 
 def test_r3_score_equal_to_threshold_is_kept(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask(monkeypatch, CLEAN_VECTORS[1])  # Payment scores exactly 1.0
+    model = ask(CLEAN_VECTORS[1])  # Payment scores exactly 1.0
     monkeypatch.setattr(config, "SEARCH_THRESHOLD", 1.0)
-    assert headings(find(conn, "How much?")) == ["Payment"]
+    assert headings(find(conn, "How much?", model)) == ["Payment"]
 
 
 def test_c3_nothing_relevant_gives_empty_result(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask(monkeypatch, unit(0, 0, 0, 1))  # all scores 0
-    assert find(conn, "What is the capital of France?") == []
-    assert len(top_pieces(conn, "What is the capital of France?")) == 3
+    model = ask(unit(0, 0, 0, 1))  # all scores 0
+    assert find(conn, "What is the capital of France?", model) == []
+    assert len(top_pieces(conn, "What is the capital of France?", model)) == 3
 
 
 def test_c4_fewer_pieces_than_top_k(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask(monkeypatch, unit(1, 1, 1, 0))
-    assert len(top_pieces(conn, "anything")) == 3
+    model = ask(unit(1, 1, 1, 0))
+    assert len(top_pieces(conn, "anything", model)) == 3
 
 
 def test_r4_equal_scores_keep_reading_order(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask(monkeypatch, unit(1, 0, 1, 0))  # Eligibility and Renewal tie
-    assert headings(top_pieces(conn, "q")) == ["Eligibility", "Renewal", "Payment"]
-    assert headings(top_pieces(conn, "q")) == ["Eligibility", "Renewal", "Payment"]
+    model = ask(unit(1, 0, 1, 0))  # Eligibility and Renewal tie
+    assert headings(top_pieces(conn, "q", model)) == ["Eligibility", "Renewal", "Payment"]
+    assert headings(top_pieces(conn, "q", model)) == ["Eligibility", "Renewal", "Payment"]
 
 
-def test_c5_several_files_searched_together(
-    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_c5_several_files_searched_together(conn: sqlite3.Connection) -> None:
     long_vectors = np.stack([unit(0, 0, 0, 1)] * 4)
-    monkeypatch.setattr(db, "embed_pieces", lambda pieces: long_vectors)
-    add_file(conn, LONG)
-    ask(monkeypatch, unit(0, 0.6, 0, 0.8))  # long pieces 0.8, Payment 0.6
-    results = top_pieces(conn, "q")
+    add_file(conn, LONG, FakeEmbedder(lambda texts: long_vectors))
+    model = ask(unit(0, 0.6, 0, 0.8))  # long pieces 0.8, Payment 0.6
+    results = top_pieces(conn, "q", model)
     assert len(results) == 5
     assert [r.piece.source for r in results] == ["sample_long.pdf"] * 4 + ["sample_clean.pdf"]
     assert [r.piece.number for r in results[:4]] == [1, 2, 3, 4]
 
 
 def test_c6_no_files_saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = ask(monkeypatch, unit(1, 0, 0, 0))
+    model = ask(unit(1, 0, 0, 0))
     with pytest.raises(SearchError, match="no files saved, add a PDF first"):
-        find(connect(tmp_path / "empty.db"), "How much?")
-    assert asked == []
+        find(connect(tmp_path / "empty.db"), "How much?", model)
+    assert model.calls == []
 
 
-def test_c7_other_model_refused(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = ask(monkeypatch, unit(1, 0, 0, 0))
-    monkeypatch.setattr(config, "EMBED_MODEL", "intfloat/multilingual-e5-small")
-    with pytest.raises(SearchError, match="re-embed"):
-        find(conn, "How much?")
-    assert asked == []
+def test_c7_other_model_refused(conn: sqlite3.Connection) -> None:
+    model = FakeEmbedder(name="intfloat/multilingual-e5-small")
+    with pytest.raises(ModelMismatchError, match="re-embed"):
+        find(conn, "How much?", model)
+    assert model.calls == []
 
 
-def test_c8_bad_question_raises_step5_error(conn: sqlite3.Connection) -> None:
+def test_c8_bad_question_raises_step5_error(
+    conn: sqlite3.Connection, real_embedder: SentenceEmbedder
+) -> None:
     """Real embed_question: it fails before loading the model."""
-    with pytest.raises(ValueError, match="empty question"):
-        find(conn, "   ")
+    with pytest.raises(AskdocError, match="empty question"):
+        find(conn, "   ", real_embedder)
 
 
 # --- real model ----------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
-def real_conn(tmp_path_factory: pytest.TempPathFactory) -> sqlite3.Connection:
+def real_conn(
+    tmp_path_factory: pytest.TempPathFactory, real_embedder: SentenceEmbedder
+) -> sqlite3.Connection:
     conn = connect(tmp_path_factory.mktemp("real") / "askdoc.db")
-    add_file(conn, CLEAN)
-    add_file(conn, LONG)
+    add_file(conn, CLEAN, real_embedder)
+    add_file(conn, LONG, real_embedder)
     return conn
 
 
@@ -191,9 +187,13 @@ def real_conn(tmp_path_factory: pytest.TempPathFactory) -> sqlite3.Connection:
     ],
 )
 def test_c1_c2_real_question_finds_its_piece(
-    real_conn: sqlite3.Connection, question: str, source: str, heading: str
+    real_conn: sqlite3.Connection,
+    real_embedder: SentenceEmbedder,
+    question: str,
+    source: str,
+    heading: str,
 ) -> None:
-    results = find(real_conn, question)
+    results = find(real_conn, question, real_embedder)
     assert results, "nothing passed the threshold"
     assert (results[0].piece.source, results[0].piece.heading) == (source, heading)
 
@@ -202,9 +202,9 @@ def test_c1_c2_real_question_finds_its_piece(
 # 2026-12-21: close-topic questions now pass search and the LLM says not found (step 7).
 @pytest.mark.parametrize("question", ["What is the capital of France?", "How do I bake a cake?"])
 def test_c3_real_question_not_in_pdf_finds_nothing(
-    real_conn: sqlite3.Connection, question: str
+    real_conn: sqlite3.Connection, real_embedder: SentenceEmbedder, question: str
 ) -> None:
-    assert find(real_conn, question) == []
+    assert find(real_conn, question, real_embedder) == []
 
 
 # --- command (real model) ------------------------------------------------------------------
@@ -221,7 +221,7 @@ def run(module: str, *args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_r6_command_shows_top_pieces_and_verdict(tmp_path: Path) -> None:
-    assert run("askdoc.store.db", "add", str(CLEAN), cwd=tmp_path).returncode == 0
+    assert run("askdoc.add", str(CLEAN), cwd=tmp_path).returncode == 0
 
     found = run("askdoc.store.search", "বৃত্তি কত টাকা মাসে?", cwd=tmp_path)
     assert found.returncode == 0, found.stderr

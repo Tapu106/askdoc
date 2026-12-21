@@ -3,14 +3,14 @@
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
 from tokenizers import Tokenizer
 
 from askdoc import config
-from askdoc.ingest.read import Page, ReadError, read_pdf
+from askdoc.domain import Page, Piece, prefix
+from askdoc.ingest.read import ReadError, read_pdf
 from askdoc.report import code_block, table_cell, write_report
 
 SKIP_VERDICTS = frozenset({"EMPTY", "LEGACY_FONT"})
@@ -22,23 +22,6 @@ ABBREVIATIONS = frozenset({"Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "e.g.", "i.e.",
 SENTENCE_BREAK = re.compile(r"(?<=[।?!.])\s+")
 
 Fits = Callable[[str], bool]
-
-
-@dataclass(frozen=True)
-class Piece:
-    source: str  # file name only
-    page: int
-    number: int  # 1-based, across the whole file
-    heading: str  # "" when no heading has been seen yet
-    text: str  # clean text, used for quoting
-
-    @property
-    def embed_text(self) -> str:
-        return prefix(self.source, self.heading) + self.text
-
-
-def prefix(source: str, heading: str) -> str:
-    return f"{source} › {heading}: " if heading else f"{source}: "
 
 
 def chunk_pages(pages: list[Page], max_tokens: int = config.CHUNK_MAX_TOKENS) -> list[Piece]:

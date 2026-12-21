@@ -51,7 +51,7 @@ pytest
 python -m askdoc.ingest.read samples/sample_clean.pdf    # step 1: text per page
 python -m askdoc.ingest.chunk samples/sample_long.pdf    # step 2: pieces
 python -m askdoc.store.embed samples/sample_long.pdf     # step 3: vectors + similarity table
-python -m askdoc.store.db add samples/sample_long.pdf     # step 4: save to data/askdoc.db
+python -m askdoc.add samples/sample_long.pdf             # steps 1-4: add a file to data/askdoc.db
 python -m askdoc.store.db list                           # step 4: saved files (also: remove <name>)
 python -m askdoc.store.search "বৃত্তি কত টাকা মাসে?"        # step 6: closest saved pieces, no LLM
 python -m askdoc.answer.ask "বৃত্তি কত টাকা মাসে?"          # step 7: raw LLM result (found, cited), for debugging
@@ -59,7 +59,7 @@ python -m askdoc.main "বৃত্তি কত টাকা মাসে?"    
 python -m askdoc.main                                    # step 8: keep asking until exit
 ```
 
-`askdoc.main` and `askdoc.store.db add` print one line per pipeline step (`step 6  compared with 7 saved pieces: kept 2 of top 5 …`) to stderr, so you can follow what happens. Add `-q` or `--quiet` to see only the answer.
+`askdoc.main` and `askdoc.add` print one line per pipeline step (`step 6  compared with 7 saved pieces: kept 2 of top 5 …`) to stderr, so you can follow what happens. Add `-q` or `--quiet` to see only the answer.
 
 The first embed run downloads the BGE-M3 model (about 4.3 GB in `~/.cache/huggingface`) once.
 
@@ -67,4 +67,15 @@ Step 7 needs [Ollama](https://ollama.com) running with the answer model: `ollama
 
 Each command prints a one-line summary and writes a readable Markdown report to `output/` (for example `output/sample_long.chunks.md`). Run them from the project root.
 
-Code is in `src/askdoc/`, sample PDFs in `samples/`.
+Code is in `src/askdoc/`, sample PDFs in `samples/`:
+
+```
+domain.py   shared types, errors, interfaces (Embedder, LLM), common rules
+ingest/     read.py, chunk.py         steps 1-2
+store/      embed.py, db.py, search.py steps 3-6
+answer/     ask.py, show.py           steps 7-8
+add.py      adds a file: steps 1-4
+main.py     asks a question: steps 5-8
+```
+
+A stage may import from `domain.py` and earlier stages only. `add.py` and `main.py` build the real embedding model and LLM and pass them in, so tests can pass fakes.

@@ -4,49 +4,39 @@ import logging
 import sqlite3
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from askdoc import config
-from askdoc.ingest.chunk import Piece
+from askdoc.domain import NOT_FOUND, AskdocError, Embedder, Result, check_model
 from askdoc.log import plural
 from askdoc.store.db import connect, load_pieces
-from askdoc.store.embed import embed_question, load_model
+from askdoc.store.embed import SentenceEmbedder, embed_question
 
 log = logging.getLogger(__name__)
 
-NOT_FOUND = "Not found in the document"
 PREVIEW_CHARS = 60
 
 
-class SearchError(Exception):
+class SearchError(AskdocError):
     """The database cannot be searched, with a message for the user."""
 
 
-@dataclass(frozen=True)
-class Result:
-    score: float
-    piece: Piece
-
-
-def top_pieces(conn: sqlite3.Connection, question: str) -> list[Result]:
+def top_pieces(conn: sqlite3.Connection, question: str, embedder: Embedder) -> list[Result]:
     """The SEARCH_TOP_K closest pieces, best first, whatever their score."""
+    # shortcut: loads every vector on each question; fine for a few small PDFs, use a vector
+    # index if the library grows to thousands of pieces.
     pieces, vectors, model = load_pieces(conn)  # checked first, so errors come before the model
     if not pieces:
         raise SearchError("no files saved, add a PDF first")
-    if model != config.EMBED_MODEL:
-        raise SearchError(
-            f"database was built with {model}, not {config.EMBED_MODEL}; "
-            "re-embed everything or switch the model back"
-        )
-    loading = load_model.cache_info().currsize == 0  # first question of the run loads it
+    check_model(model, embedder.name)
+    loading = not embedder.loaded  # first question of the run loads it
     start = time.perf_counter()
-    question_vector = embed_question(question)
+    question_vector = embed_question(question, embedder)
     seconds = time.perf_counter() - start
     note = ", includes loading the model" if loading else ""
-    log.info(f"step 5  question embedded with {config.EMBED_MODEL} ({seconds:.1f} s{note})")
+    log.info(f"step 5  question embedded with {embedder.name} ({seconds:.1f} s{note})")
 
     scores = vectors @ question_vector  # vectors have length 1, so this is cosine
     order = np.argsort(-scores, kind="stable")[: config.SEARCH_TOP_K]  # ties keep reading order
@@ -59,9 +49,9 @@ def top_pieces(conn: sqlite3.Connection, question: str) -> list[Result]:
     return top
 
 
-def search(conn: sqlite3.Connection, question: str) -> list[Result]:
+def search(conn: sqlite3.Connection, question: str, embedder: Embedder) -> list[Result]:
     """The closest pieces that score at least SEARCH_THRESHOLD. Empty means not found."""
-    return [r for r in top_pieces(conn, question) if r.score >= config.SEARCH_THRESHOLD]
+    return [r for r in top_pieces(conn, question, embedder) if r.score >= config.SEARCH_THRESHOLD]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,8 +61,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     conn = connect(Path(config.DB_PATH))
     try:
-        results = top_pieces(conn, args[0])
-    except (SearchError, ValueError) as error:
+        results = top_pieces(conn, args[0], SentenceEmbedder())
+    except AskdocError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     finally:

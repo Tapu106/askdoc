@@ -4,16 +4,17 @@ import json
 import logging
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from askdoc import config
+from askdoc.domain import LLM, NO_ANSWER, Answer, AskdocError, Result, is_bengali
 from askdoc.log import plural
 from askdoc.store.db import connect
-from askdoc.store.search import Result, SearchError, search
+from askdoc.store.embed import SentenceEmbedder
+from askdoc.store.search import search
 
 log = logging.getLogger(__name__)
 
@@ -46,30 +47,20 @@ REPLY_SCHEMA = {
 }
 
 
-class AskError(Exception):
+class AskError(AskdocError):
     """The answer could not be made, with a one-line message for the user."""
 
 
-@dataclass(frozen=True)
-class Answer:
-    found: bool
-    text: str
-    cited: tuple[int, ...]  # positions in the list of pieces given, starting at 1
-
-
-NOT_FOUND = Answer(False, "", ())
-
-
-def answer(question: str, results: list[Result]) -> Answer:
+def answer(question: str, results: list[Result], llm: LLM) -> Answer:
     """Answer from the kept pieces only. No pieces means not found, without calling the LLM."""
     if not results:
         log.info("step 7  skipped: no piece to answer from")
-        return NOT_FOUND
+        return NO_ANSWER
     start = time.perf_counter()
-    raw = call_llm(SYSTEM_PROMPT, build_prompt(question, results))
+    raw = llm.complete(SYSTEM_PROMPT, build_prompt(question, results))
     seconds = time.perf_counter() - start
     pieces = plural(len(results), "piece")
-    log.info(f"step 7  {config.OLLAMA_MODEL} answered from {pieces} ({seconds:.1f} s)")
+    log.info(f"step 7  {llm.name} answered from {pieces} ({seconds:.1f} s)")
     return parse_reply(raw, len(results))
 
 
@@ -86,34 +77,41 @@ def build_prompt(question: str, results: list[Result]) -> str:
 
 def answer_language(question: str) -> str:
     """Bengali if the question has any Bengali letter or digit, else English."""
-    return "Bengali" if any("\u0980" <= ch <= "\u09ff" for ch in question) else "English"
+    return "Bengali" if any(is_bengali(ch) for ch in question) else "English"
 
 
-def check_ollama() -> None:
-    """Fail fast with the setup command if Ollama is down or the model isn't downloaded."""
-    tags = ollama("/api/tags", None, timeout=5)
-    names = {m.get("name") for m in tags.get("models", [])}
-    model = config.OLLAMA_MODEL
-    if model not in names and f"{model}:latest" not in names:
-        raise AskError(f"model {model} is not downloaded: run `ollama pull {model}`")
-    log.info(f"step 7  Ollama ready: {model}")
+class OllamaLLM:
+    """The local model served by Ollama."""
 
+    def __init__(self, name: str = config.OLLAMA_MODEL) -> None:
+        self.name = name
 
-def call_llm(system: str, prompt: str) -> str:
-    """Send the rules and the prompt to the local model; return its JSON reply as text."""
-    body = {
-        "model": config.OLLAMA_MODEL,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        "stream": False,
-        "think": False,  # skip the hidden reasoning step: faster, the schema does the structure
-        "format": REPLY_SCHEMA,
-        "options": {"temperature": 0},
-    }
-    reply = ollama("/api/chat", body, timeout=config.LLM_TIMEOUT_SECONDS)
-    content = reply.get("message", {}).get("content")
-    if not content:
-        raise AskError("Ollama sent an empty reply")
-    return content
+    def check(self) -> None:
+        """Fail fast with the setup command if Ollama is down or the model isn't downloaded."""
+        tags = ollama("/api/tags", None, timeout=5)
+        names = {m.get("name") for m in tags.get("models", [])}
+        if self.name not in names and f"{self.name}:latest" not in names:
+            raise AskError(f"model {self.name} is not downloaded: run `ollama pull {self.name}`")
+        log.info(f"step 7  Ollama ready: {self.name}")
+
+    def complete(self, system: str, prompt: str) -> str:
+        """Send the rules and the prompt to the local model; return its JSON reply as text."""
+        body = {
+            "model": self.name,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+            "think": False,  # skip the hidden reasoning step: faster, the schema does the structure
+            "format": REPLY_SCHEMA,
+            "options": {"temperature": 0},
+        }
+        reply = ollama("/api/chat", body, timeout=config.LLM_TIMEOUT_SECONDS)
+        content = reply.get("message", {}).get("content")
+        if not content:
+            raise AskError("Ollama sent an empty reply")
+        return content
 
 
 def ollama(path: str, body: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
@@ -153,7 +151,7 @@ def parse_reply(raw: str, count: int) -> Answer:
         raise bad
     if not all(type(n) is int and 1 <= n <= count for n in cited):
         raise bad
-    return Answer(True, text, tuple(cited)) if found else NOT_FOUND
+    return Answer(True, text, tuple(cited)) if found else NO_ANSWER
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -162,14 +160,15 @@ def main(argv: list[str] | None = None) -> int:
         print('usage: python -m askdoc.answer.ask "<question>"', file=sys.stderr)
         return 2
     try:
-        check_ollama()  # before search loads the embedding model
+        llm = OllamaLLM()
+        llm.check()  # before search loads the embedding model
         conn = connect(Path(config.DB_PATH))
         try:
-            results = search(conn, args[0])
-            result = answer(args[0], results)
+            results = search(conn, args[0], SentenceEmbedder())
+            result = answer(args[0], results, llm)
         finally:
             conn.close()
-    except (AskError, SearchError, ValueError) as error:
+    except AskdocError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

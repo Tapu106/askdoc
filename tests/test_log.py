@@ -1,6 +1,6 @@
 """Step 8a tests: the step-by-step log.
 Case and requirement ids (C1, R3, ...) refer to steps/08a-log.md.
-No model loads: embedding, the LLM and Ollama are replaced by fakes.
+No model loads: embedding, the LLM and Ollama are replaced by fakes (passed in since step 10).
 """
 
 import io
@@ -12,14 +12,16 @@ from typing import Any
 
 import numpy as np
 import pytest
+from askdoc.add import add_file
+from conftest import FakeEmbedder
 
-from askdoc import config, log, main
+from askdoc import add, config, log, main
 from askdoc.answer import ask
-from askdoc.answer.ask import Answer, answer, check_ollama
+from askdoc.answer.ask import Answer, OllamaLLM, answer
 from askdoc.answer.show import format_answer
 from askdoc.ingest.chunk import Piece
 from askdoc.store import db, search
-from askdoc.store.db import add_file, connect
+from askdoc.store.db import connect
 from askdoc.store.search import Result
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -51,18 +53,28 @@ def lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name.startswith("askdoc")]
 
 
-def fake_embed(pieces: list[Piece]) -> np.ndarray:
-    return np.ones((len(pieces), 1024), dtype=np.float32) / 32  # length 1
+class FakeLLM:
+    """Replies with a fixed answer; check() writes one step line like the real one."""
+
+    name = config.OLLAMA_MODEL
+
+    def __init__(self, raw: str = "") -> None:
+        self.raw = raw
+
+    def check(self) -> None:
+        logging.getLogger("askdoc").info("step 7  x")
+
+    def complete(self, system: str, prompt: str) -> str:
+        return self.raw
 
 
 # --- adding a file -------------------------------------------------------------------------
 
 
 def test_c1_r1_r3_add_file_logs_steps_1_to_4(
-    steps: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    steps: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(db, "embed_pieces", fake_embed)
-    add_file(connect(tmp_path / "askdoc.db"), LONG)
+    add_file(connect(tmp_path / "askdoc.db"), LONG, FakeEmbedder())
     got = lines(steps)
     assert len(got) == 4
     assert re.fullmatch(r"step 1  read sample_long\.pdf: \d+ pages?", got[0])
@@ -72,13 +84,12 @@ def test_c1_r1_r3_add_file_logs_steps_1_to_4(
 
 
 def test_c7_unchanged_file_logs_only_step_1(
-    steps: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    steps: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(db, "embed_pieces", fake_embed)
     conn = connect(tmp_path / "askdoc.db")
-    add_file(conn, LONG)
+    add_file(conn, LONG, FakeEmbedder())
     steps.clear()
-    add_file(conn, LONG)
+    add_file(conn, LONG, FakeEmbedder())
     got = lines(steps)
     assert len(got) == 1 and got[0].startswith("step 1  read sample_long.pdf")
 
@@ -87,17 +98,19 @@ def test_c7_unchanged_file_logs_only_step_1(
 
 
 @pytest.fixture
-def saved(monkeypatch: pytest.MonkeyPatch) -> None:
+def saved(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
     """Three saved pieces with fixed vectors; the question matches the first one best."""
     pieces = [PAYMENT.piece, RENEWAL.piece, Piece("x.pdf", 1, 1, "", "Other.")]
     vectors = np.eye(3, 4, dtype=np.float32)
     monkeypatch.setattr(search, "load_pieces", lambda conn: (pieces, vectors, config.EMBED_MODEL))
-    question = np.array([0.9, 0.3, 0.1, 0.3], dtype=np.float32)
-    monkeypatch.setattr(search, "embed_question", lambda q: question)
+    question = np.array([[0.9, 0.3, 0.1, 0.3]], dtype=np.float32)
+    return FakeEmbedder(lambda texts: question)
 
 
-def test_c1_r1_search_logs_steps_5_and_6(steps: pytest.LogCaptureFixture, saved: None) -> None:
-    search.search(None, "How much?")  # type: ignore[arg-type]
+def test_c1_r1_search_logs_steps_5_and_6(
+    steps: pytest.LogCaptureFixture, saved: FakeEmbedder
+) -> None:
+    search.search(None, "How much?", saved)  # type: ignore[arg-type]
     got = lines(steps)
     assert len(got) == 2
     assert re.match(rf"step 5  question embedded with BAAI/bge-m3 {SECONDS}", got[0])
@@ -110,10 +123,10 @@ def test_c1_r1_search_logs_steps_5_and_6(steps: pytest.LogCaptureFixture, saved:
 
 
 def test_c2_nothing_kept_shows_best_score(
-    steps: pytest.LogCaptureFixture, saved: None, monkeypatch: pytest.MonkeyPatch
+    steps: pytest.LogCaptureFixture, saved: FakeEmbedder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config, "SEARCH_THRESHOLD", 0.95)
-    assert search.search(None, "Swimming pool?") == []  # type: ignore[arg-type]
+    assert search.search(None, "Swimming pool?", saved) == []  # type: ignore[arg-type]
     assert lines(steps)[1].startswith("step 6  compared with 3 saved pieces: kept 0 of top 3")
     assert lines(steps)[1].endswith("(best 0.90, threshold 0.95)")
 
@@ -126,17 +139,14 @@ def test_c1_ollama_check_logged(
 ) -> None:
     tags = json.dumps({"models": [{"name": config.OLLAMA_MODEL}]}).encode()
     monkeypatch.setattr(ask, "urlopen", lambda request, timeout: io.BytesIO(tags))
-    check_ollama()
+    OllamaLLM().check()
     assert lines(steps) == [f"step 7  Ollama ready: {config.OLLAMA_MODEL}"]
 
 
-def test_c1_r3_llm_answer_logged_with_seconds(
-    steps: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    reply = json.dumps({"found": True, "answer": "x [1]", "cited": [1]})
-    monkeypatch.setattr(ask, "call_llm", lambda system, prompt: reply)
-    answer("q", [PAYMENT, RENEWAL])
-    answer("q", [PAYMENT])
+def test_c1_r3_llm_answer_logged_with_seconds(steps: pytest.LogCaptureFixture) -> None:
+    llm = FakeLLM(json.dumps({"found": True, "answer": "x [1]", "cited": [1]}))
+    answer("q", [PAYMENT, RENEWAL], llm)
+    answer("q", [PAYMENT], llm)
     got = lines(steps)
     assert re.fullmatch(
         rf"step 7  {re.escape(config.OLLAMA_MODEL)} answered from 2 pieces {SECONDS}\)", got[0]
@@ -147,7 +157,7 @@ def test_c1_r3_llm_answer_logged_with_seconds(
 
 
 def test_c2_no_pieces_llm_skipped(steps: pytest.LogCaptureFixture) -> None:
-    answer("Swimming pool?", [])
+    answer("Swimming pool?", [], FakeLLM())
     assert lines(steps) == ["step 7  skipped: no piece to answer from"]
 
 
@@ -215,31 +225,30 @@ def test_c8_main_quiet_flag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "askdoc.db"))
-    monkeypatch.setattr(main, "check_ollama", lambda: logging.getLogger("askdoc").info("step 7  x"))
-    monkeypatch.setattr(main, "search", lambda conn, q: [PAYMENT])
-    monkeypatch.setattr(main, "answer", lambda q, r: Answer(True, "a [1]", (1,)))
+    monkeypatch.setattr(main, "search", lambda conn, q, embedder: [PAYMENT])
+    monkeypatch.setattr(main, "answer", lambda q, r, llm: Answer(True, "a [1]", (1,)))
+    fakes = {"llm": FakeLLM(), "embedder": FakeEmbedder()}
 
-    assert main.main(["How much?"]) == 0
+    assert main.main(["How much?"], **fakes) == 0
     loud = capsys.readouterr()
     assert "step 7  x" in loud.err and "step 8  1 source" in loud.err
     assert "step" not in loud.out
 
     for flag in ("-q", "--quiet"):
-        assert main.main([flag, "How much?"]) == 0
+        assert main.main([flag, "How much?"], **fakes) == 0
         quiet = capsys.readouterr()
         assert quiet.err == ""
         assert quiet.out.startswith("a [1]")
 
-    assert main.main(["-q", "one", "two"]) == 2
+    assert main.main(["-q", "one", "two"], **fakes) == 2
 
 
-def test_c8_db_add_quiet_flag(
+def test_c8_add_quiet_flag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "askdoc.db"))
-    monkeypatch.setattr(db, "embed_pieces", fake_embed)
 
-    assert db.main(["add", str(LONG)]) == 0
+    assert add.main([str(LONG)], embedder=FakeEmbedder()) == 0
     loud = capsys.readouterr()
     assert loud.err.startswith("step 1  read sample_long.pdf")
     assert "step 4  saved 4 pieces" in loud.err
@@ -247,7 +256,7 @@ def test_c8_db_add_quiet_flag(
 
     assert db.main(["remove", "sample_long.pdf"]) == 0
     capsys.readouterr()
-    assert db.main(["add", str(LONG), "--quiet"]) == 0
+    assert add.main([str(LONG), "--quiet"], embedder=FakeEmbedder()) == 0
     quiet = capsys.readouterr()
     assert quiet.err == ""
     assert quiet.out == f"sample_long.pdf: saved 4 pieces to {config.DB_PATH}\n"
