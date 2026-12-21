@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 8. Show answer and sources, not started
+**Current step:** 9. Acceptance: 11 test questions, not started
 
 ## Phases per step
 
@@ -27,7 +27,9 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 5 | Embed question | `store/embed.py` | ✅ | ✅ | ✅ | ✅ | Done: 16 tests pass (103 total), ruff clean ([step file](steps/05-question.md)) |
 | 6 | Find closest pieces | `store/search.py` | ✅ | ✅ | ✅ | ✅ | Done: 23 tests pass (126 total), ruff clean ([step file](steps/06-search.md)) |
 | 7 | LLM writes answer | `answer/ask.py` | ✅ | ✅ | ✅ | ✅ | Done: 22 tests + 4 live pass (152 total), ruff clean, local qwen3.5:4b via Ollama ([step file](steps/07-answer.md)) |
-| 8 | Show answer and sources | `answer/`, `main.py` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 8 | Show answer and sources | `answer/`, `main.py` | ✅ | ✅ | ✅ | ✅ | Done: 24 tests pass (176 total), ruff clean, `python -m askdoc.main` ([step file](steps/08-show.md)) |
+| 8a | Step-by-step log | `store/`, `answer/`, `main.py` | ✅ | ✅ | ✅ | ✅ | Done: 17 tests pass (193 total), ruff clean, `--quiet` to hide ([step file](steps/08a-log.md)) |
+| 8b | Quote the supporting sentence | `answer/show.py` | ✅ | ✅ | ✅ | ✅ | Done: 12 tests pass (204 total), ruff clean ([step file](steps/08b-quote.md)) |
 | 9 | Acceptance: 11 test questions | `tests/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
@@ -38,6 +40,9 @@ Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
 
+- 2026-12-21: Added step 8b: quotes showed the start of a piece (curfew rule) instead of the line the answer used (rent). User asked to fix it before step 9.
+- 2026-12-21: `SEARCH_THRESHOLD` lowered from 0.55 to 0.40 (user's choice). Tests now read it from `config.py` instead of repeating 0.55. Close-topic questions not in the PDF ("swimming pool", best 0.46) now pass search and reach the LLM, which says not found; that case was dropped from the search-only test. Step 9 re-checks the value on the 11 questions.
+- 2026-12-20: Added step 8a (step-by-step log) at the user's request, before step 9.
 - 2026-12-20: Step 7 LLM switched from Gemini to local Ollama (qwen3.5:4b). Gemini free tier was built and tested: 3.8/3.7 Flash returned 503 overloaded, 3.6 Flash took 20-60 s and timed out. Step 7 back to phase 1.
 - 2026-12-20: Step 7 LLM: Gemini API free tier with the user's key (no paid Claude tier). Local Ollama (qwen3.5:4b) was tested as a free offline option and kept as a fallback, not built.
 - 2026-12-20: Step 6 done. `search` returns the top 5 pieces scoring ≥ 0.55, checked against the database (empty, wrong model) before loading the model; `python -m askdoc.store.search "<question>"` shows the top 5 marked pass/below.

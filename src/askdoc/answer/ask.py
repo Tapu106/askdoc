@@ -1,7 +1,9 @@
 """Ask the LLM to answer a question from the kept pieces only, citing them by number."""
 
 import json
+import logging
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -9,8 +11,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from askdoc import config
+from askdoc.log import plural
 from askdoc.store.db import connect
 from askdoc.store.search import Result, SearchError, search
+
+log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You answer questions about a document using only the numbered pieces of it \
 given inside <pieces>.
@@ -56,8 +61,14 @@ NOT_FOUND = Answer(False, "", ())
 def answer(question: str, results: list[Result]) -> Answer:
     """Answer from the kept pieces only. No pieces means not found, without calling the LLM."""
     if not results:
+        log.info("step 7  skipped: no piece to answer from")
         return NOT_FOUND
-    return parse_reply(call_llm(SYSTEM_PROMPT, build_prompt(question, results)), len(results))
+    start = time.perf_counter()
+    raw = call_llm(SYSTEM_PROMPT, build_prompt(question, results))
+    seconds = time.perf_counter() - start
+    pieces = plural(len(results), "piece")
+    log.info(f"step 7  {config.OLLAMA_MODEL} answered from {pieces} ({seconds:.1f} s)")
+    return parse_reply(raw, len(results))
 
 
 def build_prompt(question: str, results: list[Result]) -> str:
@@ -77,6 +88,7 @@ def check_ollama() -> None:
     model = config.OLLAMA_MODEL
     if model not in names and f"{model}:latest" not in names:
         raise AskError(f"model {model} is not downloaded: run `ollama pull {model}`")
+    log.info(f"step 7  Ollama ready: {model}")
 
 
 def call_llm(system: str, prompt: str) -> str:

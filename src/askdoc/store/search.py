@@ -1,7 +1,9 @@
 """Find the saved pieces closest in meaning to a question."""
 
+import logging
 import sqlite3
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,8 +11,11 @@ import numpy as np
 
 from askdoc import config
 from askdoc.ingest.chunk import Piece
+from askdoc.log import plural
 from askdoc.store.db import connect, load_pieces
-from askdoc.store.embed import embed_question
+from askdoc.store.embed import embed_question, load_model
+
+log = logging.getLogger(__name__)
 
 NOT_FOUND = "Not found in the document"
 PREVIEW_CHARS = 60
@@ -36,9 +41,22 @@ def top_pieces(conn: sqlite3.Connection, question: str) -> list[Result]:
             f"database was built with {model}, not {config.EMBED_MODEL}; "
             "re-embed everything or switch the model back"
         )
-    scores = vectors @ embed_question(question)  # vectors have length 1, so this is cosine
+    loading = load_model.cache_info().currsize == 0  # first question of the run loads it
+    start = time.perf_counter()
+    question_vector = embed_question(question)
+    seconds = time.perf_counter() - start
+    note = ", includes loading the model" if loading else ""
+    log.info(f"step 5  question embedded with {config.EMBED_MODEL} ({seconds:.1f} s{note})")
+
+    scores = vectors @ question_vector  # vectors have length 1, so this is cosine
     order = np.argsort(-scores, kind="stable")[: config.SEARCH_TOP_K]  # ties keep reading order
-    return [Result(float(scores[i]), pieces[i]) for i in order]
+    top = [Result(float(scores[i]), pieces[i]) for i in order]
+    kept = sum(r.score >= config.SEARCH_THRESHOLD for r in top)
+    log.info(
+        f"step 6  compared with {plural(len(pieces), 'saved piece')}: kept {kept} of top "
+        f"{len(top)} (best {top[0].score:.2f}, threshold {config.SEARCH_THRESHOLD:.2f})"
+    )
+    return top
 
 
 def search(conn: sqlite3.Connection, question: str) -> list[Result]:

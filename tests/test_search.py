@@ -66,7 +66,7 @@ def headings(results: list[Result]) -> list[str]:
 
 def test_r1_r3_settings_in_config() -> None:
     assert config.SEARCH_TOP_K == 5
-    assert config.SEARCH_THRESHOLD == 0.55
+    assert 0 < config.SEARCH_THRESHOLD < 1  # the value itself is set only in config.py
 
 
 # --- fake vectors --------------------------------------------------------------------------
@@ -96,6 +96,7 @@ def test_r1_at_most_top_k(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPa
 def test_r3_pieces_below_threshold_left_out(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(config, "SEARCH_THRESHOLD", 0.55)  # fake scores are picked around 0.55
     ask(monkeypatch, unit(0.3, 0.9, 0.6, 0))  # scores 0.27, 0.80, 0.53
     assert headings(find(conn, "How much?")) == ["Payment"]
     monkeypatch.setattr(config, "SEARCH_THRESHOLD", 0.5)
@@ -197,10 +198,9 @@ def test_c1_c2_real_question_finds_its_piece(
     assert (results[0].piece.source, results[0].piece.heading) == (source, heading)
 
 
-@pytest.mark.parametrize(
-    "question",
-    ["What is the capital of France?", "Is there a swimming pool?", "How do I bake a cake?"],
-)
+# "Is there a swimming pool?" (best 0.46) left out since the threshold went to 0.40 on
+# 2026-12-21: close-topic questions now pass search and the LLM says not found (step 7).
+@pytest.mark.parametrize("question", ["What is the capital of France?", "How do I bake a cake?"])
 def test_c3_real_question_not_in_pdf_finds_nothing(
     real_conn: sqlite3.Connection, question: str
 ) -> None:
@@ -228,7 +228,8 @@ def test_r6_command_shows_top_pieces_and_verdict(tmp_path: Path) -> None:
     lines = found.stdout.splitlines()
     assert len(lines) == 4  # 3 pieces + verdict
     assert re.match(r"0\.\d\d  pass   sample_clean\.pdf  page 1  Payment ", lines[0])
-    assert re.fullmatch(r"kept [1-3] of 3 pieces \(threshold 0\.55\)", lines[-1])
+    threshold = re.escape(f"{config.SEARCH_THRESHOLD:.2f}")
+    assert re.fullmatch(rf"kept [1-3] of 3 pieces \(threshold {threshold}\)", lines[-1])
 
     missing = run("askdoc.store.search", "What is the capital of France?", cwd=tmp_path)
     lines = missing.stdout.splitlines()

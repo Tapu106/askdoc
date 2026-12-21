@@ -21,12 +21,15 @@ QUESTION_MAX_TOKENS = 300
 # Search: how many pieces to return, and the lowest score a piece needs to be kept.
 # Retuned on the 11 test questions in step 9.
 SEARCH_TOP_K = 5
-SEARCH_THRESHOLD = 0.55
+SEARCH_THRESHOLD = 0.40
 
 # LLM that writes the answer (step 7): a local model served by Ollama.
 OLLAMA_URL = "http://localhost:11434"
 OLLAMA_MODEL = "qwen3.5:4b"
 LLM_TIMEOUT_SECONDS = 120  # the first call also loads the model into memory
+
+# Answer output (step 8): characters of piece text quoted per source.
+QUOTE_CHARS = 120
 
 # Local database of saved pieces and vectors, relative to the folder you run from. Gitignored.
 DB_PATH = "data/askdoc.db"

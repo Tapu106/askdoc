@@ -1,8 +1,10 @@
 """Save pieces and their vectors in a local SQLite file, so questions never re-read the PDF."""
 
 import hashlib
+import logging
 import sqlite3
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +14,10 @@ import numpy as np
 from askdoc import config
 from askdoc.ingest.chunk import Piece, chunk_pages
 from askdoc.ingest.read import ReadError, read_pdf
+from askdoc.log import plural, setup_log
 from askdoc.store.embed import embed_pieces
+
+log = logging.getLogger("askdoc.store.db")  # not __name__: run as a command it is "__main__"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -68,6 +73,7 @@ def add_file(conn: sqlite3.Connection, path: Path) -> Added:
     """Read, chunk and embed a PDF, then save it in one transaction. Unchanged files are skipped."""
     pages = read_pdf(path)  # first, so a missing or locked file gives its usual error
     name = path.name
+    log.info(f"step 1  read {name}: {plural(len(pages), 'page')}")
     file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
 
     same = conn.execute("SELECT name FROM sources WHERE hash = ?", (file_hash,)).fetchone()
@@ -87,7 +93,12 @@ def add_file(conn: sqlite3.Connection, path: Path) -> Added:
     pieces = chunk_pages(pages)
     if not pieces:
         raise DbError(f"{name}: no pieces, every page is empty or unreadable")
+    log.info(f"step 2  cut into {plural(len(pieces), 'piece')}")
+    start = time.perf_counter()
     vectors = embed_pieces(pieces)  # slow and can fail: done before anything is written
+    seconds = time.perf_counter() - start
+    count = plural(len(pieces), "piece")
+    log.info(f"step 3  embedded {count} with {config.EMBED_MODEL} ({seconds:.1f} s)")
 
     with conn:  # one transaction: commits at the end, rolls back on any error
         replaced = conn.execute("DELETE FROM sources WHERE name = ?", (name,)).rowcount
@@ -104,6 +115,8 @@ def add_file(conn: sqlite3.Connection, path: Path) -> Added:
                 for p, v in zip(pieces, vectors, strict=True)
             ],
         )
+    db_file = Path(conn.execute("PRAGMA database_list").fetchone()[2]).name
+    log.info(f"step 4  saved {plural(len(pieces), 'piece')} to {db_file}")
     return Added("replaced" if replaced else "saved", name, len(pieces))
 
 
@@ -147,6 +160,9 @@ def load_pieces(conn: sqlite3.Connection) -> tuple[list[Piece], np.ndarray, str 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    quiet = any(a in ("-q", "--quiet") for a in args)
+    args = [a for a in args if a not in ("-q", "--quiet")]
+    setup_log(quiet)
     command = args[0] if args else ""
     if (command, len(args)) not in {("add", 2), ("remove", 2), ("list", 1)}:
         print(USAGE, file=sys.stderr)
