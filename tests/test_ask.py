@@ -1,5 +1,6 @@
-"""Step 7 tests: askdoc/answer/ask.py.
-Case and requirement ids (C1, R3, ...) refer to steps/07-answer.md.
+"""Step 7 and 9a tests: askdoc/answer/ask.py.
+Case and requirement ids (C1, R3, ...) refer to steps/07-answer.md; tests named test_9a_...
+refer to steps/09a-language.md.
 
 By default nothing calls Ollama: tests swap in a fake LLM or a fake urlopen.
 Tests marked "live" call the real local Ollama. They run only when ASKDOC_LIVE=1
@@ -22,6 +23,7 @@ from askdoc.answer.ask import (
     Answer,
     AskError,
     answer,
+    answer_language,
     build_prompt,
 )
 from askdoc.ingest.chunk import Piece
@@ -90,6 +92,37 @@ def test_r1_prompt_holds_only_the_given_pieces_numbered() -> None:
     assert "[2] sample_clean.pdf, page 3, Renewal" in prompt
     assert PAYMENT.piece.text in prompt and RENEWAL.piece.text in prompt
     assert "[3]" not in prompt
+
+
+# --- step 9a: answer in the question's language ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("What are the library opening hours?", "English"),  # C1
+        ("বৃত্তির পরিমাণ কত?", "Bengali"),  # C2
+        ("CGPA কত?", "Bengali"),  # C3: any Bengali letter wins
+        ("৫০০?", "Bengali"),  # C4: Bengali digits
+        ("500?", "English"),  # C4
+    ],
+)
+def test_9a_c1_c4_language_from_the_question_letters(question: str, language: str) -> None:
+    assert answer_language(question) == language
+
+
+def test_9a_r2_language_line_is_the_last_line_of_the_prompt() -> None:
+    english = build_prompt("What are the library opening hours?", [PAYMENT])
+    bengali = build_prompt("বৃত্তির পরিমাণ কত?", [PAYMENT])
+    assert english.splitlines()[-1] == "Write the answer in English."
+    assert bengali.splitlines()[-1] == "Write the answer in Bengali."
+    assert english.splitlines()[-2] == "Question: What are the library opening hours?"
+
+
+def test_9a_r3_r4_system_prompt_keeps_quotes_and_adds_the_time_rule() -> None:
+    assert "Keep quoted words in their original language" in SYSTEM_PROMPT
+    time_rule = next(line for line in SYSTEM_PROMPT.splitlines() if " pm " in line)
+    assert "am" in time_rule and "সকাল" in time_rule and "বিকাল" in time_rule
 
 
 def test_c6_piece_text_stays_out_of_the_rules() -> None:

@@ -2,7 +2,7 @@
 
 Tracks every build step of askdoc. Update this file at the end of each phase.
 
-**Current step:** 9. Acceptance: 11 test questions, not started
+**Current step:** none. Version 1 done (step 9 acceptance: 21 of 21 pass)
 
 ## Phases per step
 
@@ -30,7 +30,8 @@ Each step goes through these phases in order. A phase with 🔒 needs the user's
 | 8 | Show answer and sources | `answer/`, `main.py` | ✅ | ✅ | ✅ | ✅ | Done: 24 tests pass (176 total), ruff clean, `python -m askdoc.main` ([step file](steps/08-show.md)) |
 | 8a | Step-by-step log | `store/`, `answer/`, `main.py` | ✅ | ✅ | ✅ | ✅ | Done: 17 tests pass (193 total), ruff clean, `--quiet` to hide ([step file](steps/08a-log.md)) |
 | 8b | Quote the supporting sentence | `answer/show.py` | ✅ | ✅ | ✅ | ✅ | Done: 12 tests pass (204 total), ruff clean ([step file](steps/08b-quote.md)) |
-| 9 | Acceptance: 11 test questions | `tests/` | ⬜ | ⬜ | ⬜ | ⬜ | Not started |
+| 9 | Acceptance: 11 test questions | `tests/test_acceptance.py` | ✅ | ✅ | ✅ | ✅ | 21 of 21 pass after step 9a ([step file](steps/09-acceptance.md)) |
+| 9a | Answer in the question's language | `answer/ask.py` | ✅ | ✅ | ✅ | ✅ | 232 pass; q8 answers in English, q9 says দুপুর ৪টা (accepted) ([step file](steps/09a-language.md)) |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done (approved where 🔒)
 
@@ -40,6 +41,10 @@ Newest first. One line each: date, decision, why.
 
 File paths in the table are inside `src/askdoc/`.
 
+- 2026-12-21: Step 9 done, version 1 done: all 11 acceptance questions pass live with qwen3.5:4b (21 of 21 checks). No pipeline code in step 9; its fixes are step 9a.
+- 2026-12-21: Step 9a done: code picks the answer language from the question (any Bengali letter → Bengali) and names it on the prompt's last line; a time rule maps am/pm to সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত. Time rule kept with দুপুর (user's choice); question 9's check accepts দুপুর ৪টা for 4 pm, still catches সকাল.
+
+- 2026-12-21: Step 9 first run: search finds every expected page at #1; 20 of 21 checks pass. Question 8 (English question, Bengali fact) gets a Bengali answer. Question 11 scores 0.57, above the lowest real answer (0.54), so the threshold stays at 0.40 and the LLM decides not-found.
 - 2026-12-21: Added step 8b: quotes showed the start of a piece (curfew rule) instead of the line the answer used (rent). User asked to fix it before step 9.
 - 2026-12-21: `SEARCH_THRESHOLD` lowered from 0.55 to 0.40 (user's choice). Tests now read it from `config.py` instead of repeating 0.55. Close-topic questions not in the PDF ("swimming pool", best 0.46) now pass search and reach the LLM, which says not found; that case was dropped from the search-only test. Step 9 re-checks the value on the 11 questions.
 - 2026-12-20: Added step 8a (step-by-step log) at the user's request, before step 9.
