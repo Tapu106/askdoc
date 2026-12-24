@@ -10,6 +10,7 @@ from askdoc import config
 from askdoc.domain import AskdocError, Embedder, Piece, normalize
 from askdoc.ingest.chunk import chunk_pages, count_tokens
 from askdoc.ingest.read import ReadError, read_pdf
+from askdoc.log import show_error
 from askdoc.report import table_cell, write_report
 
 # The model adds a start and an end token to every text.
@@ -80,13 +81,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pages = read_pdf(Path(args[0]))
     except ReadError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
     embedder = SentenceEmbedder()
     try:
         size = embedder.model().get_sentence_embedding_dimension()
     except Exception as error:  # download or cache problems, several error types
-        print(f"error: cannot load model {embedder.name}: {error}", file=sys.stderr)
+        show_error(f"cannot load model {embedder.name}: {error}")
         return 1
 
     pieces = chunk_pages(pages)

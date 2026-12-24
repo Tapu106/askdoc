@@ -10,7 +10,7 @@ import numpy as np
 
 from askdoc import config
 from askdoc.domain import NOT_FOUND, AskdocError, Embedder, Result, check_model
-from askdoc.log import plural
+from askdoc.log import plural, show_error
 from askdoc.store.db import connect, load_pieces
 from askdoc.store.embed import SentenceEmbedder, embed_question
 
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         results = top_pieces(conn, args[0], SentenceEmbedder())
     except AskdocError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
     finally:
         conn.close()

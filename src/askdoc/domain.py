@@ -64,6 +64,15 @@ class Answer:
 NO_ANSWER = Answer(False, "", ())
 
 
+@dataclass(frozen=True)
+class Reply:
+    """The LLM's text as sent, and the tokens it read and wrote (None when not reported)."""
+
+    text: str
+    input_tokens: int | None
+    output_tokens: int | None
+
+
 @runtime_checkable
 class Embedder(Protocol):
     """Turns texts into vectors of length 1. The same model must save and search."""
@@ -86,7 +95,7 @@ class LLM(Protocol):
 
     def check(self) -> None: ...
 
-    def complete(self, system: str, prompt: str) -> str: ...
+    def complete(self, system: str, prompt: str) -> Reply: ...
 
 
 def is_bengali(ch: str) -> bool:

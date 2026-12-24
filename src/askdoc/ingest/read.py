@@ -7,6 +7,7 @@ from pathlib import Path
 import pymupdf
 
 from askdoc.domain import AskdocError, Page, Verdict, is_bengali, normalize
+from askdoc.log import show_error
 from askdoc.report import code_block, write_report
 
 # Bijoy/SutonnyMJ write very common Bengali signs (for example ে as † or ‡) with these characters.
@@ -144,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pages = read_pdf(Path(args[0]))
     except ReadError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
 
     path = write_report(pages[0].source, "pages", pages_report(pages))

@@ -10,8 +10,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from askdoc import config
-from askdoc.domain import LLM, NO_ANSWER, Answer, AskdocError, Result, is_bengali
-from askdoc.log import plural
+from askdoc.domain import LLM, NO_ANSWER, Answer, AskdocError, Reply, Result, is_bengali
+from askdoc.log import plural, setup_log, show_error
 from askdoc.store.db import connect
 from askdoc.store.embed import SentenceEmbedder
 from askdoc.store.search import search
@@ -57,11 +57,19 @@ def answer(question: str, results: list[Result], llm: LLM) -> Answer:
         log.info("step 7  skipped: no piece to answer from")
         return NO_ANSWER
     start = time.perf_counter()
-    raw = llm.complete(SYSTEM_PROMPT, build_prompt(question, results))
+    reply = llm.complete(SYSTEM_PROMPT, build_prompt(question, results))
     seconds = time.perf_counter() - start
     pieces = plural(len(results), "piece")
-    log.info(f"step 7  {llm.name} answered from {pieces} ({seconds:.1f} s)")
-    return parse_reply(raw, len(results))
+    tokens_in, tokens_out = (
+        "?" if n is None else n for n in (reply.input_tokens, reply.output_tokens)
+    )
+    log.info(
+        f"step 7  {llm.name} answered from {pieces} "
+        f"({seconds:.1f} s, {tokens_in} tokens in, {tokens_out} out)"
+    )
+    one_line = reply.text.replace("\n", "\\n")  # one log entry stays one line
+    log.debug(f"step 7  raw reply: {one_line}")
+    return parse_reply(reply.text, len(results))
 
 
 def build_prompt(question: str, results: list[Result]) -> str:
@@ -94,8 +102,8 @@ class OllamaLLM:
             raise AskError(f"model {self.name} is not downloaded: run `ollama pull {self.name}`")
         log.info(f"step 7  Ollama ready: {self.name}")
 
-    def complete(self, system: str, prompt: str) -> str:
-        """Send the rules and the prompt to the local model; return its JSON reply as text."""
+    def complete(self, system: str, prompt: str) -> Reply:
+        """Send the rules and the prompt to the local model; return its reply and token counts."""
         body = {
             "model": self.name,
             "messages": [
@@ -111,7 +119,7 @@ class OllamaLLM:
         content = reply.get("message", {}).get("content")
         if not content:
             raise AskError("Ollama sent an empty reply")
-        return content
+        return Reply(content, reply.get("prompt_eval_count"), reply.get("eval_count"))
 
 
 def ollama(path: str, body: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
@@ -156,9 +164,12 @@ def parse_reply(raw: str, count: int) -> Answer:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    debug = "--debug" in args
+    args = [a for a in args if a != "--debug"]
     if len(args) != 1:
         print('usage: python -m askdoc.answer.ask "<question>"', file=sys.stderr)
         return 2
+    setup_log(quiet=False, debug=debug)
     try:
         llm = OllamaLLM()
         llm.check()  # before search loads the embedding model
@@ -169,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             conn.close()
     except AskdocError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
 
     if not result.found:

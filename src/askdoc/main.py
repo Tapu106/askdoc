@@ -12,7 +12,7 @@ from askdoc import config
 from askdoc.answer.ask import OllamaLLM, answer
 from askdoc.answer.show import format_answer
 from askdoc.domain import LLM, AskdocError, Embedder, ModelMismatchError
-from askdoc.log import setup_log
+from askdoc.log import setup_log, show_error
 from askdoc.store.db import connect
 from askdoc.store.embed import SentenceEmbedder
 from askdoc.store.search import SearchError, search
@@ -32,8 +32,9 @@ def main(
     """The real model and LLM unless others are given (tests give fakes)."""
     args = sys.argv[1:] if argv is None else argv
     quiet = any(a in ("-q", "--quiet") for a in args)
-    args = [a for a in args if a not in ("-q", "--quiet")]
-    setup_log(quiet)
+    debug = "--debug" in args
+    args = [a for a in args if a not in ("-q", "--quiet", "--debug")]
+    setup_log(quiet, debug)
     if len(args) > 1:
         print(USAGE, file=sys.stderr)
         return 2
@@ -41,7 +42,7 @@ def main(
     try:
         llm.check()  # before search loads the embedding model
     except AskdocError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
 
     embedder = embedder or SentenceEmbedder()  # loads on the first question
@@ -51,7 +52,7 @@ def main(
             try:
                 print(ask(conn, args[0], embedder, llm))
             except AskdocError as error:
-                print(f"error: {error}", file=sys.stderr)
+                show_error(f"{error}")
                 return 1
             return 0
         return loop(conn, embedder, llm)
@@ -76,10 +77,10 @@ def loop(conn: sqlite3.Connection, embedder: Embedder, llm: LLM) -> int:
             try:
                 print(ask(conn, question, embedder, llm))
             except (SearchError, ModelMismatchError) as error:  # asking again won't help
-                print(f"error: {error}", file=sys.stderr)
+                show_error(f"{error}")
                 return 1
             except AskdocError as error:
-                print(f"error: {error}", file=sys.stderr)
+                show_error(f"{error}")
     except KeyboardInterrupt:
         print()
         return 0

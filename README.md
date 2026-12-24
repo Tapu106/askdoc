@@ -59,7 +59,7 @@ python -m askdoc.main "বৃত্তি কত টাকা মাসে?"    
 python -m askdoc.main                                    # step 8: keep asking until exit
 ```
 
-`askdoc.main` and `askdoc.add` print one line per pipeline step (`step 6  compared with 7 saved pieces: kept 2 of top 5 …`) to stderr, so you can follow what happens. Add `-q` or `--quiet` to see only the answer.
+`askdoc.main` and `askdoc.add` print one line per pipeline step (`step 6  compared with 7 saved pieces: kept 2 of top 5 …`) to stderr, so you can follow what happens. Add `-q` or `--quiet` to see only the answer. The step 7 line shows the LLM's token counts (`900 tokens in, 33 out`); add `--debug` to `askdoc.main` or `askdoc.answer.ask` to also see the LLM's raw reply before askdoc formats it.
 
 The first embed run downloads the BGE-M3 model (about 4.3 GB in `~/.cache/huggingface`) once.
 

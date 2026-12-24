@@ -12,13 +12,14 @@ from typing import Any
 
 import numpy as np
 import pytest
-from askdoc.add import add_file
 from conftest import FakeEmbedder
 
 from askdoc import add, config, log, main
+from askdoc.add import add_file
 from askdoc.answer import ask
 from askdoc.answer.ask import Answer, OllamaLLM, answer
 from askdoc.answer.show import format_answer
+from askdoc.domain import Reply
 from askdoc.ingest.chunk import Piece
 from askdoc.store import db, search
 from askdoc.store.db import connect
@@ -27,6 +28,7 @@ from askdoc.store.search import Result
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 LONG = SAMPLES / "sample_long.pdf"  # 4 pieces
 SECONDS = r"\(\d+\.\d s"
+TOKENS = r", 812 tokens in, 46 out\)"  # the fake LLM's counts (step 12)
 
 PAYMENT = Result(0.77, Piece("sample_clean.pdf", 1, 2, "Payment", "৫,০০০ টাকা মাসে।"))
 RENEWAL = Result(0.60, Piece("sample_clean.pdf", 3, 3, "Renewal", "CGPA 3.50."))
@@ -64,8 +66,8 @@ class FakeLLM:
     def check(self) -> None:
         logging.getLogger("askdoc").info("step 7  x")
 
-    def complete(self, system: str, prompt: str) -> str:
-        return self.raw
+    def complete(self, system: str, prompt: str) -> Reply:
+        return Reply(self.raw, 812, 46)
 
 
 # --- adding a file -------------------------------------------------------------------------
@@ -149,10 +151,12 @@ def test_c1_r3_llm_answer_logged_with_seconds(steps: pytest.LogCaptureFixture) -
     answer("q", [PAYMENT], llm)
     got = lines(steps)
     assert re.fullmatch(
-        rf"step 7  {re.escape(config.OLLAMA_MODEL)} answered from 2 pieces {SECONDS}\)", got[0]
+        rf"step 7  {re.escape(config.OLLAMA_MODEL)} answered from 2 pieces {SECONDS}{TOKENS}",
+        got[0],
     )
     assert re.fullmatch(
-        rf"step 7  {re.escape(config.OLLAMA_MODEL)} answered from 1 piece {SECONDS}\)", got[1]
+        rf"step 7  {re.escape(config.OLLAMA_MODEL)} answered from 1 piece {SECONDS}{TOKENS}",
+        got[1],
     )
 
 

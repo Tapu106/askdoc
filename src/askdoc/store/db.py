@@ -14,7 +14,7 @@ import numpy as np
 
 from askdoc import config
 from askdoc.domain import AskdocError, Piece
-from askdoc.log import plural, setup_log
+from askdoc.log import plural, setup_log, show_error
 
 log = logging.getLogger("askdoc.store.db")  # not __name__: run as a command it is "__main__"
 
@@ -165,10 +165,10 @@ def main(argv: list[str] | None = None) -> int:
             if not sources:
                 print("no files saved")
     except DbError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
     except sqlite3.Error as error:
-        print(f"error: cannot {' '.join(args)}: {error}", file=sys.stderr)
+        show_error(f"cannot {' '.join(args)}: {error}")
         return 1
     finally:
         conn.close()

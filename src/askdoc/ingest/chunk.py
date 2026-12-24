@@ -11,6 +11,7 @@ from tokenizers import Tokenizer
 from askdoc import config
 from askdoc.domain import Page, Piece, prefix
 from askdoc.ingest.read import ReadError, read_pdf
+from askdoc.log import show_error
 from askdoc.report import code_block, table_cell, write_report
 
 SKIP_VERDICTS = frozenset({"EMPTY", "LEGACY_FONT"})
@@ -177,12 +178,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pages = read_pdf(Path(args[0]))
     except ReadError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
     try:
         load_tokenizer()
     except Exception as error:  # download or cache problems, several error types
-        print(f"error: cannot load tokenizer {config.TOKENIZER_NAME}: {error}", file=sys.stderr)
+        show_error(f"cannot load tokenizer {config.TOKENIZER_NAME}: {error}")
         return 1
 
     pieces = chunk_pages(pages)

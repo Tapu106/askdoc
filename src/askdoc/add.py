@@ -15,7 +15,7 @@ from askdoc import config
 from askdoc.domain import AskdocError, Embedder, check_model
 from askdoc.ingest.chunk import chunk_pages
 from askdoc.ingest.read import read_pdf
-from askdoc.log import plural, setup_log
+from askdoc.log import plural, setup_log, show_error
 from askdoc.store.db import DbError, connect, count_pieces, find_by_hash, save_file, saved_model
 from askdoc.store.embed import SentenceEmbedder, embed_pieces
 
@@ -78,10 +78,10 @@ def main(argv: list[str] | None = None, embedder: Embedder | None = None) -> int
     try:
         print(add_message(add_file(conn, Path(args[0]), embedder or SentenceEmbedder())))
     except AskdocError as error:
-        print(f"error: {error}", file=sys.stderr)
+        show_error(f"{error}")
         return 1
     except Exception as error:  # model download or database problems, several error types
-        print(f"error: cannot add {args[0]}: {error}", file=sys.stderr)
+        show_error(f"cannot add {args[0]}: {error}")
         return 1
     finally:
         conn.close()

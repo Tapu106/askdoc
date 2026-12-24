@@ -27,6 +27,7 @@ from askdoc.answer.ask import (
     answer_language,
     build_prompt,
 )
+from askdoc.domain import Reply
 from askdoc.ingest.chunk import Piece
 from askdoc.store.search import Result
 
@@ -68,9 +69,9 @@ class FakeLLM:
     def check(self) -> None:
         pass
 
-    def complete(self, system: str, prompt: str) -> str:
+    def complete(self, system: str, prompt: str) -> Reply:
         self.calls.append((system, prompt))
-        return self.raw
+        return Reply(self.raw, None, None)
 
 
 # --- settings ------------------------------------------------------------------------------
@@ -215,8 +216,8 @@ def http_error(code: int, message: str) -> HTTPError:
 
 def test_r2_r5_r6_request_sent_to_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = use_urlopen(monkeypatch, chat_reply(reply(True, "ok [1]", [1])))
-    raw = OllamaLLM().complete("RULES", "PROMPT")
-    assert json.loads(raw)["found"] is True
+    got = OllamaLLM().complete("RULES", "PROMPT")
+    assert json.loads(got.text)["found"] is True
     url, body, timeout = fake.requests[0]
     assert url == f"{config.OLLAMA_URL}/api/chat"
     assert timeout == config.LLM_TIMEOUT_SECONDS
